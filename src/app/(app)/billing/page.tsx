@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Search, Trash2, X, ShoppingCart, CheckCircle, Copy, Printer, Check } from 'lucide-react';
+import { Search, Trash2, X, ShoppingCart, CheckCircle, Copy, Printer, Check, ReceiptText } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { money, today, formatDate } from '../../../lib/utils';
-import { Product, Sale, Customer } from '../../../types';
+import { Product, Sale, Customer, Shop } from '../../../types';
+import Modal from '../../../components/ui/Modal';
+import PosReceipt, { POS_RECEIPT_CSS, printPosReceipt } from '../../../components/PosReceipt';
 import { useCartStore, BillableProduct } from '../../../store/cartStore';
 import { showToast } from '../../../components/ui/Toast';
 import TopBar from '../../../components/layout/TopBar';
@@ -35,6 +37,10 @@ export default function BillingPage() {
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
   const [popupOpen, setPopupOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [posOpen, setPosOpen] = useState(false);
+  const [posLoading, setPosLoading] = useState(false);
+  const [posData, setPosData] = useState<{ sale: Sale; shop: Shop | null } | null>(null);
+  const posReceiptRef = useRef<HTMLDivElement>(null);
 
   // All totals are live-derived from cart items + discount — any change updates everything.
   const sub = subtotal();
@@ -290,8 +296,38 @@ We truly appreciate your visit! Thank You!`;
 
   function handleClosePopup() {
     setPopupOpen(false);
+    setPosOpen(false);
     // Clear sale after exit animation finishes
-    setTimeout(() => { setCompletedSale(null); setCopied(false); }, 250);
+    setTimeout(() => { setCompletedSale(null); setCopied(false); setPosData(null); }, 250);
+  }
+
+  async function handleOpenPos() {
+    if (!completedSale) return;
+    setPosOpen(true);
+    if (posData?.sale.id === completedSale.id) return;
+
+    // Fetch the full bill (items + shop details) for the receipt.
+    setPosLoading(true);
+    try {
+      const res = await api.get(`/api/sales/${completedSale.id}`);
+      const sale: Sale | undefined = res?.success?.data?.sale;
+      if (!sale?.id) {
+        showToast(res?.error?.message || 'Failed to load bill', 'error');
+        setPosOpen(false);
+        return;
+      }
+      setPosData({ sale, shop: res?.success?.data?.shop || null });
+    } catch {
+      showToast('Failed to load bill', 'error');
+      setPosOpen(false);
+    } finally {
+      setPosLoading(false);
+    }
+  }
+
+  function handlePrintPos() {
+    if (!posReceiptRef.current || !posData) return;
+    printPosReceipt(posReceiptRef.current, `POS Bill ${posData.sale.invoice_no}`);
   }
 
   async function handleCopyLink() {
@@ -371,7 +407,7 @@ We truly appreciate your visit! Thank You!`;
             {/* Actions */}
             <div className="px-6 pb-6">
               <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wider mb-2.5">Share Bill</p>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-4 gap-2.5">
                 <button
                   onClick={handleWhatsApp}
                   className="group flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl bg-[#25d366]/10 hover:bg-[#25d366] border border-[#25d366]/30 hover:border-[#25d366] text-[#1a8a44] hover:text-white transition-all duration-150 active:scale-95"
@@ -400,6 +436,14 @@ We truly appreciate your visit! Thank You!`;
                   <Printer className="w-6 h-6" />
                   <span className="text-[11px] font-bold">Print Bill</span>
                 </button>
+
+                <button
+                  onClick={handleOpenPos}
+                  className="group flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl bg-[#c27a1a]/10 hover:bg-[#c27a1a] border border-[#c27a1a]/30 hover:border-[#c27a1a] text-[#9a5f10] hover:text-white transition-all duration-150 active:scale-95"
+                >
+                  <ReceiptText className="w-6 h-6" />
+                  <span className="text-[11px] font-bold">POS Bill</span>
+                </button>
               </div>
 
               <button
@@ -412,6 +456,31 @@ We truly appreciate your visit! Thank You!`;
           </div>
         </div>
       )}
+
+      {/* POS Bill (thermal receipt) — view & print only */}
+      <Modal open={posOpen} onClose={() => setPosOpen(false)} title="POS Bill" maxWidth="max-w-sm">
+        <style>{POS_RECEIPT_CSS}</style>
+        {posLoading || !posData ? (
+          <div className="py-16 flex flex-col items-center gap-2">
+            <div className="w-6 h-6 border-2 border-[#237a59] border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs text-[#798397]">Loading bill…</span>
+          </div>
+        ) : (
+          <div className="tf-fade-in">
+            <div className="bg-[#f5f7fb] rounded-xl p-3 border border-[#eef1f6]">
+              <div className="shadow-sm">
+                <PosReceipt ref={posReceiptRef} sale={posData.sale} shop={posData.shop} />
+              </div>
+            </div>
+            <button
+              onClick={handlePrintPos}
+              className="w-full mt-4 flex items-center justify-center gap-2 py-2.5 bg-[#20283b] hover:bg-[#121827] text-white font-semibold rounded-lg text-sm transition-all duration-150 active:scale-[0.98]"
+            >
+              <Printer className="w-4 h-4" /> Print POS Bill
+            </button>
+          </div>
+        )}
+      </Modal>
 
       {(
         <div className="p-6 grid lg:grid-cols-[1fr_380px] gap-6">

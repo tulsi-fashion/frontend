@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Printer, Search, X, ChevronDown, Tag, Package, CheckCheck } from 'lucide-react';
+import { Printer, Search, X, ChevronDown, Tag, Package, CheckCheck, Barcode, QrCode } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { Product } from '../../../types';
 import { showToast } from '../../../components/ui/Toast';
@@ -42,6 +42,45 @@ function BarcodeLabel({ item, shopName }: { item: LabelItem; shopName: string })
   );
 }
 
+/* ── QR (2D) sticker ─────────────────────────────────────────── */
+function QrLabel({ item, shopName }: { item: LabelItem; shopName: string }) {
+  const [svg, setSvg] = useState('');
+  useEffect(() => {
+    if (!item.variant.barcode) return;
+    let cancelled = false;
+    // Encode the same value as the 1D barcode so scanners resolve the same product.
+    import('qrcode').then(({ default: QRCode }) =>
+      QRCode.toString(item.variant.barcode, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' })
+    ).then(markup => { if (!cancelled) setSvg(markup); }).catch(() => { /* silent */ });
+    return () => { cancelled = true; };
+  }, [item.variant.barcode]);
+
+  return (
+    <div className="border border-dashed border-gray-300 rounded-lg p-2 text-center bg-white break-inside-avoid" style={{ width: 156 }}>
+      <p className="font-black text-[11px] text-gray-900 leading-snug">{shopName}</p>
+      <p className="text-[9px] text-gray-400 font-mono truncate">{item.sku}</p>
+      <div className="flex items-center gap-2 mt-1 text-left">
+        <div className="w-17 h-17 shrink-0 [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold text-gray-600">SIZE: {item.variant.size}</p>
+          <p className="text-[15px] font-black text-gray-900 leading-tight">₹{item.variant.selling_price}</p>
+        </div>
+      </div>
+      <p className="text-[9px] font-mono text-gray-700 mt-1 truncate">{item.variant.barcode}</p>
+    </div>
+  );
+}
+
+type LabelType = 'barcode' | 'qr';
+const LABEL_TABS: { key: LabelType; label: string; hint: string; Icon: typeof Barcode }[] = [
+  { key: 'barcode', label: 'Barcode', hint: '1D', Icon: Barcode },
+  { key: 'qr', label: 'QR Code', hint: '2D', Icon: QrCode },
+];
+
+function Label({ type, item, shopName }: { type: LabelType; item: LabelItem; shopName: string }) {
+  return type === 'qr' ? <QrLabel item={item} shopName={shopName} /> : <BarcodeLabel item={item} shopName={shopName} />;
+}
+
 const SHOP_NAME = 'Tulshi Fashion';
 const LIMIT = 20;
 
@@ -79,6 +118,7 @@ export default function BarcodesPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
   const [labels, setLabels] = useState<LabelItem[]>([]);
+  const [labelType, setLabelType] = useState<LabelType>('barcode');
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -175,8 +215,10 @@ export default function BarcodesPage() {
     <div className="flex flex-col h-full">
       <style>{`
         @media print {
-          body > * { display: none !important; }
-          #print-area { display: flex !important; flex-wrap: wrap; gap: 6px; padding: 10px; }
+          body * { visibility: hidden !important; }
+          #print-area, #print-area * { visibility: visible !important; }
+          #print-area { display: flex !important; flex-wrap: wrap; gap: 6px; padding: 10px;
+            position: absolute; left: 0; top: 0; width: 100%; }
         }
         #print-area { display: none; }
         input[type=number]::-webkit-inner-spin-button,
@@ -187,6 +229,34 @@ export default function BarcodesPage() {
 
         {/* ── LEFT PANEL ─────────────────────────────────────────── */}
         <div className="w-90 shrink-0 flex flex-col border-r border-[#e5e9f0] bg-[#fafbfc] overflow-y-auto">
+
+          {/* Label type tabs */}
+          <div className="p-4 pb-0 bg-white">
+            <p className="text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-2">Label Type</p>
+            <div className="relative grid grid-cols-2 p-1 rounded-xl bg-[#f0f3f8]" role="tablist">
+              <span
+                aria-hidden="true"
+                className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: labelType === 'qr' ? 'translateX(100%)' : 'translateX(0)' }}
+              />
+              {LABEL_TABS.map(({ key, label, hint, Icon }) => {
+                const active = labelType === key;
+                return (
+                  <button
+                    key={key}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setLabelType(key)}
+                    className={`relative z-10 flex items-center justify-center gap-1.5 py-2 text-sm font-bold rounded-lg transition-colors duration-200 ${active ? 'text-[#237a59]' : 'text-[#798397] hover:text-[#20283b]'}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {label}
+                    <span className={`text-[9px] font-black px-1 py-px rounded transition-colors duration-200 ${active ? 'bg-[#eaf5ef] text-[#237a59]' : 'bg-white/70 text-[#98a2b6]'}`}>{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Search */}
           <div className="p-4 border-b border-[#e5e9f0] bg-white">
@@ -375,7 +445,7 @@ export default function BarcodesPage() {
               {/* Preview header */}
               <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-[#e5e9f0]">
                 <div>
-                  <p className="font-bold text-[#20283b] text-sm">Label Preview</p>
+                  <p className="font-bold text-[#20283b] text-sm">{labelType === 'qr' ? 'QR Code' : 'Barcode'} Label Preview</p>
                   <p className="text-xs text-[#98a2b6] mt-0.5">{labels.length} sticker{labels.length !== 1 ? 's' : ''} ready to print</p>
                 </div>
                 <button onClick={() => window.print()}
@@ -386,9 +456,9 @@ export default function BarcodesPage() {
 
               {/* Labels grid */}
               <div className="flex-1 overflow-y-auto p-6">
-                <div className="flex flex-wrap gap-3">
+                <div key={labelType} className="flex flex-wrap gap-3 tf-fade-in">
                   {labels.map((item, i) => (
-                    <BarcodeLabel key={`${item.variant.id}-${i}`} item={item} shopName={SHOP_NAME} />
+                    <Label key={`${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
                   ))}
                 </div>
               </div>
@@ -410,7 +480,7 @@ export default function BarcodesPage() {
       {/* Hidden print area */}
       <div id="print-area">
         {labels.map((item, i) => (
-          <BarcodeLabel key={`print-${item.variant.id}-${i}`} item={item} shopName={SHOP_NAME} />
+          <Label key={`print-${labelType}-${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
         ))}
       </div>
     </div>
