@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '../lib/api';
-import { useCartStore, BillableProduct } from '../store/cartStore';
+import { useCartStore, useEditCartStore, BillableProduct } from '../store/cartStore';
 import { showToast } from './ui/Toast';
 
 // Barcode scanners act as HID keyboards: they fire keystrokes much faster than
@@ -36,6 +36,13 @@ export default function GlobalBarcodeScanner() {
         const product = data?.success?.data?.product as BillableProduct | undefined;
         if (!product?.id) {
           showToast(`Barcode not found: ${code}`, 'error');
+          return;
+        }
+        // On the Edit Bill screen, scans go into the bill being edited
+        if (pathname && /^\/bills\/[^/]+\/edit/.test(pathname)) {
+          if (Number(product.stock) <= 0) { showToast(`${product.name} is out of stock`, 'error'); return; }
+          useEditCartStore.getState().addItem(product);
+          showToast(`Added: ${product.name}`);
           return;
         }
         if (!pathname?.startsWith('/billing')) {

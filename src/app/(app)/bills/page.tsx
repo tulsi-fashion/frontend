@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { Search, RefreshCw, Eye, SlidersHorizontal, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, RefreshCw, Eye, Pencil, SlidersHorizontal, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { money, formatDate, today } from '../../../lib/utils';
 import { Sale } from '../../../types';
@@ -215,7 +215,12 @@ export default function BillsHistoryPage() {
                 <tbody className="divide-y divide-[#f0f2f5]">
                   {bills.map(b => (
                     <tr key={b.id} className="hover:bg-[#f9fafb] transition-colors">
-                      <td className="px-4 py-3 font-mono text-xs font-bold text-[#3479e6] whitespace-nowrap">{b.invoice_no}</td>
+                      <td className="px-4 py-3 font-mono text-xs font-bold text-[#3479e6] whitespace-nowrap">
+                        {b.invoice_no}
+                        {Number(b.edit_count) > 0 && (
+                          <span title={`Edited ${b.edit_count} time(s)`} className="ml-1.5 font-sans text-[9px] font-bold text-[#9a5f10] bg-[#fff6e8] px-1.5 py-0.5 rounded-full align-middle">EDITED</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-[#798397] whitespace-nowrap">{formatDate(b.date)}</td>
                       <td className="px-4 py-3 font-semibold text-[#20283b]">{b.customer_name || '—'}</td>
                       <td className="px-4 py-3 text-[#798397]">{b.customer_phone ? `+91 ${b.customer_phone}` : '—'}</td>
@@ -225,12 +230,20 @@ export default function BillsHistoryPage() {
                       <td className={`px-4 py-3 font-bold tabular-nums whitespace-nowrap ${Number(b.amount_due) > 0 ? 'text-[#b32642]' : 'text-[#798397]'}`}>{money(b.amount_due)}</td>
                       <td className="px-4 py-3">{statusChip(b.payment_status)}</td>
                       <td className="px-4 py-3">
-                        <Link
-                          href={`/bills/${b.id}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#3479e6] hover:bg-[#2a65c4] text-white text-xs font-semibold rounded-lg transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> View
-                        </Link>
+                        <div className="flex items-center gap-1.5">
+                          <Link
+                            href={`/bills/${b.id}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#3479e6] hover:bg-[#2a65c4] text-white text-xs font-semibold rounded-lg transition-all duration-150 active:scale-95"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> View
+                          </Link>
+                          <Link
+                            href={`/bills/${b.id}/edit`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#e5e9f0] bg-white hover:bg-[#f5f7fb] hover:border-[#237a59]/40 text-[#20283b] text-xs font-semibold rounded-lg transition-all duration-150 active:scale-95"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Edit
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}

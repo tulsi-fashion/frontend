@@ -1,14 +1,16 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Printer, Link2, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Printer, Link2, MessageCircle, Scissors, ReceiptText, Pencil } from 'lucide-react';
+import Modal from '../../../../components/ui/Modal';
+import PosReceipt, { POS_RECEIPT_CSS, printPosReceipt } from '../../../../components/PosReceipt';
 import { api } from '../../../../lib/api';
 import { money, formatDate } from '../../../../lib/utils';
-import { Sale, Shop } from '../../../../types';
+import { Sale, Shop, MEASUREMENT_FIELDS } from '../../../../types';
 import { showToast } from '../../../../components/ui/Toast';
 import TopBar from '../../../../components/layout/TopBar';
-import InvoiceBody, { InvoiceSettlement as Settlement } from '../../../../components/InvoiceBody';
+import InvoiceBody, { InvoiceSettlement as Settlement, InvoiceEdit } from '../../../../components/InvoiceBody';
 
 export default function BillDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -16,7 +18,10 @@ export default function BillDetailPage() {
   const [sale, setSale] = useState<Sale | null>(null);
   const [shop, setShop] = useState<Shop | null>(null);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [edits, setEdits] = useState<InvoiceEdit[]>([]);
   const [loading, setLoading] = useState(true);
+  const [posOpen, setPosOpen] = useState(false);
+  const posReceiptRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -35,6 +40,8 @@ export default function BillDetailPage() {
         setSale(s);
         setShop(sh || null);
         setSettlements(Array.isArray(sl) ? sl : []);
+        const ed = res?.success?.data?.edits;
+        setEdits(Array.isArray(ed) ? ed : []);
       } catch {
         showToast('Failed to load bill', 'error');
       } finally {
@@ -106,6 +113,18 @@ We truly appreciate your visit! Thank You!`;
               <MessageCircle className="w-4 h-4" /> WhatsApp
             </button>
             <button
+              onClick={() => setPosOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#c27a1a]/10 hover:bg-[#c27a1a] border border-[#c27a1a]/30 hover:border-[#c27a1a] text-[#9a5f10] hover:text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95"
+            >
+              <ReceiptText className="w-4 h-4" /> POS Bill
+            </button>
+            <Link
+              href={`/bills/${sale.id}/edit`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95"
+            >
+              <Pencil className="w-4 h-4" /> Edit Bill
+            </Link>
+            <button
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#e5e9f0] hover:bg-[#f5f7fb] text-[#20283b] text-sm font-semibold rounded-lg transition-colors"
             >
@@ -114,8 +133,60 @@ We truly appreciate your visit! Thank You!`;
           </div>
         </div>
 
-        <InvoiceBody sale={sale as any} shop={shop as any} settlements={settlements} />
+        <InvoiceBody sale={sale as any} shop={shop as any} settlements={settlements} edits={edits} showEditReason />
+
+        {sale.stitchings && sale.stitchings.length > 0 && (
+          <div className="bg-white rounded-xl border border-[#e4dcf7] shadow-sm p-5 tf-fade-in">
+            <h3 className="text-sm font-bold text-[#20283b] flex items-center gap-2 mb-3">
+              <Scissors className="w-4 h-4 text-[#7c4ddb]" /> Stitching Measurements <span className="font-normal text-[#798397]">(inches)</span>
+            </h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-[#798397] border-b border-[#eef1f6]">
+                    <th className="py-2 pr-3 font-semibold">Item</th>
+                    <th className="py-2 pr-3 font-semibold">Label</th>
+                    {MEASUREMENT_FIELDS.map(f => <th key={f.key} className="py-2 pr-3 font-semibold text-right whitespace-nowrap">{f.label}</th>)}
+                    <th className="py-2 pr-3 font-semibold text-right">Price</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sale.stitchings.map(s => (
+                    <tr key={s.id} className="border-b last:border-b-0 border-[#eef1f6] align-top">
+                      <td className="py-2 pr-3 text-[#20283b]">
+                        <span className="font-semibold">{s.product_name}</span>
+                        <span className="text-[#798397]"> · {s.size} · Pc {s.piece_no}</span>
+                        {s.notes && <p className="text-[#798397] mt-0.5">{s.notes}</p>}
+                      </td>
+                      <td className="py-2 pr-3 font-semibold text-[#6b3fc4]">{s.label}</td>
+                      {MEASUREMENT_FIELDS.map(f => (
+                        <td key={f.key} className="py-2 pr-3 text-right tabular-nums text-[#20283b]">{s[f.key] != null ? Number(s[f.key]) : '—'}</td>
+                      ))}
+                      <td className="py-2 pr-3 text-right tabular-nums font-semibold text-[#20283b]">{money(Number(s.price || 0))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* POS Bill (thermal receipt) — view & print */}
+      <Modal open={posOpen} onClose={() => setPosOpen(false)} title="POS Bill" maxWidth="max-w-sm">
+        <style>{POS_RECEIPT_CSS}</style>
+        <div className="bg-[#f5f7fb] rounded-xl p-3 border border-[#eef1f6]">
+          <div className="shadow-sm">
+            <PosReceipt ref={posReceiptRef} sale={sale as any} shop={shop as any} edits={edits} />
+          </div>
+        </div>
+        <button
+          onClick={() => posReceiptRef.current && printPosReceipt(posReceiptRef.current, `POS Bill ${sale.invoice_no}`)}
+          className="w-full mt-4 flex items-center justify-center gap-2 py-2.5 bg-[#20283b] hover:bg-[#121827] text-white font-semibold rounded-lg text-sm transition-all duration-150 active:scale-[0.98]"
+        >
+          <Printer className="w-4 h-4" /> Print POS Bill
+        </button>
+      </Modal>
 
       <style jsx global>{`
         @media print {

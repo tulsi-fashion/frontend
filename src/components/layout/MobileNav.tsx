@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Package, Barcode, ShoppingCart,
-  CreditCard, Users, TrendingUp, Settings, LogOut, Tags, Ruler, FileText,
+  CreditCard, Users, TrendingUp, Settings, LogOut, Tags, Ruler, FileText, Truck, Wallet,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 
@@ -17,6 +17,8 @@ const NAV = [
   { href: '/bills', label: 'Bills', icon: FileText },
   { href: '/partial-payments', label: 'Partial Pay', icon: CreditCard },
   { href: '/customers', label: 'Customers', icon: Users },
+  { href: '/vendors', label: 'Vendors', icon: Truck },
+  { href: '/expenses', label: 'Expenses', icon: Wallet },
   { href: '/reports', label: 'Reports', icon: TrendingUp },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];

@@ -80,7 +80,10 @@ body {
   from { opacity: 0; transform: translateY(8px) }
   to   { opacity: 1; transform: none }
 }
-.tf-page-in { animation: tf-page-in .32s cubic-bezier(.2,.8,.2,1) both }
+/* `backwards` (not `both`): a transform held after the animation ends would make this
+   wrapper the containing block for position:fixed children, clipping modal overlays
+   to the content area instead of the full viewport. */
+.tf-page-in { animation: tf-page-in .32s cubic-bezier(.2,.8,.2,1) backwards }
 
 /* toast exit (pair with tf-toast-in) */
 @keyframes tf-toast-out {

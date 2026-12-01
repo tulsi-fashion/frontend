@@ -1,12 +1,14 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Search, Trash2, X, ShoppingCart, CheckCircle, Copy, Printer, Check, ReceiptText } from 'lucide-react';
+import { Search, Trash2, X, ShoppingCart, CheckCircle, Copy, Printer, Check, ReceiptText, PackagePlus } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { money, today, formatDate } from '../../../lib/utils';
-import { Product, Sale, Customer, Shop } from '../../../types';
+import { Product, Sale, Customer, Shop, StitchingSuggestion, MEASUREMENT_FIELDS } from '../../../types';
 import Modal from '../../../components/ui/Modal';
 import PosReceipt, { POS_RECEIPT_CSS, printPosReceipt } from '../../../components/PosReceipt';
-import { useCartStore, BillableProduct } from '../../../store/cartStore';
+import StitchingPanel, { StitchingSwitch, defaultStitchLabel } from '../../../components/StitchingPanel';
+import QuickStockModal from '../../../components/QuickStockModal';
+import { useCartStore, BillableProduct, resolvePieces, pieceHasValue, itemStitchTotal } from '../../../store/cartStore';
 import { showToast } from '../../../components/ui/Toast';
 import TopBar from '../../../components/layout/TopBar';
 import Select from '../../../components/ui/Select';
@@ -14,7 +16,7 @@ import Select from '../../../components/ui/Select';
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Credit/Due'];
 
 export default function BillingPage() {
-  const { items, addItem, removeItem, updateQty, clearCart, subtotal, totalCogs } = useCartStore();
+  const { items, addItem, removeItem, updateQty, clearCart, subtotal, stitchingTotal, totalCogs } = useCartStore();
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -41,9 +43,27 @@ export default function BillingPage() {
   const [posLoading, setPosLoading] = useState(false);
   const [posData, setPosData] = useState<{ sale: Sale; shop: Shop | null } | null>(null);
   const posReceiptRef = useRef<HTMLDivElement>(null);
+  const [savedMeasurements, setSavedMeasurements] = useState<StitchingSuggestion[]>([]);
+  const [stockProduct, setStockProduct] = useState<BillableProduct | null>(null);
+  const measureFetchIdRef = useRef(0);
+
+  // Past stitching measurements for a repeat customer → shown as quick-fill chips
+  async function fetchSavedMeasurements(phone: string) {
+    const id = ++measureFetchIdRef.current;
+    if (phone.length !== 10) { setSavedMeasurements([]); return; }
+    try {
+      const res = await api.get(`/api/stitchings/suggestions?phone=${encodeURIComponent(phone)}`);
+      if (id !== measureFetchIdRef.current) return;
+      const list = res?.success?.data?.suggestions;
+      setSavedMeasurements(Array.isArray(list) ? list : []);
+    } catch {
+      if (id === measureFetchIdRef.current) setSavedMeasurements([]);
+    }
+  }
 
   // All totals are live-derived from cart items + discount — any change updates everything.
-  const sub = subtotal();
+  const sub = subtotal(); // includes stitching charges
+  const stitchSum = stitchingTotal();
   const cogs = totalCogs();
   const disc = Math.min(Math.max(Number(discount) || 0, 0), sub);
   const total = sub - disc;
@@ -56,6 +76,10 @@ export default function BillingPage() {
   const paidStr = paidTouched ? amountPaid : defaultPaidStr;
   const paid = Number(paidStr) || 0;
   const remaining = Math.max(0, total - paid);
+
+  // Stitched pieces are numbered across the whole bill (1, 2, 3…) for default labels
+  const stitchStartNo: Record<string, number> = {};
+  items.reduce((n, i) => { stitchStartNo[i.variant_id] = n; return i.stitching ? n + i.qty : n; }, 1);
 
   // When a sale lands, the dialog is first mounted in its closed state so
   // transition classes have an "off" frame to animate from. Two rAFs is more
@@ -74,16 +98,18 @@ export default function BillingPage() {
     function onDocMouseDown(e: MouseEvent) {
       if (!searchBoxRef.current) return;
       if (searchBoxRef.current.contains(e.target as Node)) return;
+      if (stockProduct) return; // clicks inside the Update Stock popup shouldn't wipe the results
       if (!searchQuery && searchResults.length === 0) return;
       setSearchQuery('');
       setSearchResults([]);
     }
     document.addEventListener('mousedown', onDocMouseDown);
     return () => document.removeEventListener('mousedown', onDocMouseDown);
-  }, [searchQuery, searchResults.length]);
+  }, [searchQuery, searchResults.length, stockProduct]);
 
   async function lookupCustomerByPhone(phone: string) {
     const digits = phone.replace(/\D/g, '');
+    fetchSavedMeasurements(digits);
     if (digits.length < 10) { setCustomerLookupState('idle'); return; }
     setCustomerLookupState('searching');
     try {
@@ -162,6 +188,7 @@ export default function BillingPage() {
     setCustomerName(c.name || '');
     setCustomerPhone(c.phone || '');
     setCustomerLookupState('found');
+    fetchSavedMeasurements((c.phone || '').replace(/\D/g, ''));
     setCustomerSuggestions([]);
     setCustomerSuggestOpen(null);
     setCustomerSuggestIdx(-1);
@@ -217,6 +244,14 @@ export default function BillingPage() {
     if (total <= 0) { showToast('Total must be greater than 0', 'error'); return; }
     if (!customerName.trim()) { showToast('Customer name is required', 'error'); return; }
     if (customerPhone.length !== 10) { showToast('Enter a valid 10-digit phone number', 'error'); return; }
+    for (const it of items) {
+      if (!it.stitching) continue;
+      const missing = resolvePieces(it).findIndex(p => !pieceHasValue(p));
+      if (missing >= 0) {
+        showToast(`Enter stitching measurements for ${it.name}${it.qty > 1 ? ` (piece ${missing + 1})` : ''}`, 'error');
+        return;
+      }
+    }
 
     let payStatus: 'paid' | 'partial' | 'due' = 'paid';
     if (paymentMethod === 'Credit/Due') {
@@ -233,7 +268,23 @@ export default function BillingPage() {
       const saleData = {
         customer_name: customerName || 'Walk-in',
         customer_phone: customerPhone,
-        items: items.map(i => ({ variant_id: i.variant_id, product_id: i.product_id, qty: i.qty, price: i.price })),
+        items: items.map(i => ({
+          variant_id: i.variant_id,
+          product_id: i.product_id,
+          qty: i.qty,
+          price: i.price,
+          stitching: i.stitching,
+          ...(i.stitching && {
+            measurements: resolvePieces(i).map((p, idx) => ({
+              label: (p.label_touched && p.label.trim()) || defaultStitchLabel(customerName, stitchStartNo[i.variant_id] + idx),
+              notes: p.notes.trim() || undefined,
+              price: Math.max(0, Number(p.price) || 0),
+              ...Object.fromEntries(
+                MEASUREMENT_FIELDS.filter(f => Number(p.values[f.key]) > 0).map(f => [f.key, Number(p.values[f.key])])
+              ),
+            })),
+          }),
+        })),
         discount: disc,
         amount_paid: paymentMethod === 'Credit/Due' ? 0 : paid,
         payment_method: paymentMethod,
@@ -256,6 +307,7 @@ export default function BillingPage() {
       setCustomerName('');
       setCustomerPhone('');
       setCustomerLookupState('idle');
+      setSavedMeasurements([]);
       setDiscount('0');
       setPaymentMethod('Cash');
       setAmountPaid('');
@@ -457,6 +509,15 @@ We truly appreciate your visit! Thank You!`;
         </div>
       )}
 
+      {/* Quick restock for an out-of-stock search result */}
+      <QuickStockModal
+        product={stockProduct}
+        onClose={() => setStockProduct(null)}
+        onUpdated={(variantId, newStock) =>
+          setSearchResults(rs => rs.map(r => r.id === variantId ? { ...r, stock: newStock } : r))
+        }
+      />
+
       {/* POS Bill (thermal receipt) — view & print only */}
       <Modal open={posOpen} onClose={() => setPosOpen(false)} title="POS Bill" maxWidth="max-w-sm">
         <style>{POS_RECEIPT_CSS}</style>
@@ -585,15 +646,25 @@ We truly appreciate your visit! Thank You!`;
                       <div>
                         <p className="text-sm font-semibold text-[#20283b]">{p.name} <span className="text-[#798397] font-normal">·</span> <span className="text-[#798397]">Size {p.size}</span></p>
                         <p className="text-xs text-[#798397] font-mono">{p.sku} · {money(p.selling_price)}</p>
-                        {p.stock === 0 && <p className="text-xs text-[#b32642] font-semibold">OUT OF STOCK</p>}
+                        {p.stock <= 0
+                          ? <p className="text-xs text-[#b32642] font-semibold">OUT OF STOCK</p>
+                          : <p className="text-xs text-[#798397]">In stock: <span className="font-semibold text-[#20283b]">{p.stock}</span></p>}
                       </div>
-                      <button
-                        onClick={() => { addItem(p); }}
-                        disabled={p.stock === 0}
-                        className="px-3 py-1.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-xs font-semibold rounded-lg disabled:opacity-40 transition-colors"
-                      >
-                        Add
-                      </button>
+                      {p.stock <= 0 ? (
+                        <button
+                          onClick={() => setStockProduct(p)}
+                          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 bg-[#fff6e8] hover:bg-[#c27a1a] border border-[#c27a1a]/40 text-[#9a5f10] hover:text-white text-xs font-semibold rounded-lg transition-all duration-150 active:scale-95"
+                        >
+                          <PackagePlus className="w-3.5 h-3.5" /> Update Stock
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => { addItem(p); }}
+                          className="shrink-0 px-3 py-1.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-xs font-semibold rounded-lg transition-all duration-150 active:scale-95 tf-fade-in"
+                        >
+                          Add
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -622,10 +693,12 @@ We truly appreciate your visit! Thank You!`;
               ) : (
                 <div className="space-y-2">
                   {items.map(item => (
-                    <div key={item.product_id} className="flex items-center gap-3 p-3 rounded-xl bg-[#f9fafb] border border-[#e5e9f0]">
+                    <div key={item.variant_id} className={`p-3 rounded-xl border transition-colors duration-300 ${item.stitching ? 'bg-[#faf7ff] border-[#e4dcf7]' : 'bg-[#f9fafb] border-[#e5e9f0]'}`}>
+                    <div className="flex items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-[#20283b] truncate">{item.name}</p>
                         <p className="text-xs text-[#798397]">{item.sku} · Size {item.size} · {money(item.price)} each</p>
+                        <StitchingSwitch item={item} />
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -649,7 +722,12 @@ We truly appreciate your visit! Thank You!`;
                         >
                           +
                         </button>
-                        <span className="w-20 text-right text-sm font-bold text-[#20283b]">{money(item.qty * item.price)}</span>
+                        <span className="w-20 text-right">
+                          <span className="block text-sm font-bold text-[#20283b] tabular-nums">{money(item.qty * item.price + itemStitchTotal(item))}</span>
+                          {itemStitchTotal(item) > 0 && (
+                            <span className="block text-[10px] font-semibold text-[#6b3fc4] tabular-nums tf-fade-in">incl. {money(itemStitchTotal(item))} stitch</span>
+                          )}
+                        </span>
                         <button
                           onClick={() => removeItem(item.variant_id)}
                           className="p-1.5 rounded-lg hover:bg-[#fff0f1] text-[#b32642] transition-colors"
@@ -657,6 +735,8 @@ We truly appreciate your visit! Thank You!`;
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
+                    </div>
+                    <StitchingPanel item={item} suggestions={savedMeasurements} customerName={customerName} startNo={stitchStartNo[item.variant_id]} />
                     </div>
                   ))}
                 </div>
@@ -676,6 +756,12 @@ We truly appreciate your visit! Thank You!`;
                 <div className="flex justify-between text-[#798397]">
                   <span>Items</span>
                   <span className="font-semibold text-[#20283b] transition-all">{items.length} ({items.reduce((n, i) => n + i.qty, 0)} qty)</span>
+                </div>
+                <div className={`overflow-hidden transition-all duration-200 ease-out ${stitchSum > 0 ? 'max-h-8 opacity-100' : 'max-h-0 opacity-0 -mt-3'}`}>
+                  <div className="flex justify-between text-[#798397]">
+                    <span>Stitching charges</span>
+                    <span className="font-semibold text-[#6b3fc4] tabular-nums">{money(stitchSum)}</span>
+                  </div>
                 </div>
                 <div className="flex justify-between text-[#798397]">
                   <span>Subtotal</span>

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import InvoiceBody, { InvoiceSale, InvoiceShop, InvoiceSettlement } from '../../../../components/InvoiceBody';
+import InvoiceBody, { InvoiceSale, InvoiceShop, InvoiceSettlement, InvoiceEdit } from '../../../../components/InvoiceBody';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
@@ -13,6 +13,7 @@ export default function PublicInvoiceView({
   const [sale, setSale] = useState<InvoiceSale | null>(null);
   const [shop, setShop] = useState<InvoiceShop | null>(null);
   const [settlements, setSettlements] = useState<InvoiceSettlement[]>([]);
+  const [edits, setEdits] = useState<InvoiceEdit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,6 +31,7 @@ export default function PublicInvoiceView({
         setSale(data?.success?.data?.sale || null);
         setShop(data?.success?.data?.shop || null);
         setSettlements(data?.success?.data?.settlements || []);
+        setEdits(Array.isArray(data?.success?.data?.edits) ? data.success.data.edits : []);
       } catch {
         setError('Could not load invoice');
       } finally {
@@ -60,7 +62,7 @@ export default function PublicInvoiceView({
   return (
     <div className="min-h-screen bg-[#f5f7fb] py-8 px-4">
       <div className="max-w-4xl mx-auto">
-        <InvoiceBody sale={sale} shop={shop} settlements={settlements} />
+        <InvoiceBody sale={sale} shop={shop} settlements={settlements} edits={edits} />
       </div>
     </div>
   );

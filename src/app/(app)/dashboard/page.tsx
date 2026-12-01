@@ -16,6 +16,7 @@ import { showToast } from '../../../components/ui/Toast';
 import TopBar from '../../../components/layout/TopBar';
 import DatePicker from '../../../components/ui/DatePicker';
 import Select from '../../../components/ui/Select';
+import SpendAnalytics from '../../../components/dashboard/SpendAnalytics';
 
 type Preset = 'today' | 'yesterday' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'custom';
 type Compare = 'previous_period' | 'previous_year' | 'custom' | 'none';
@@ -524,6 +525,9 @@ export default function DashboardPage() {
             <AlertTriangle className="w-8 h-8 text-[#b32642] opacity-60" />
           </div>
         )}
+
+        {/* ── Vendor purchases & expenses (analytics only) ── */}
+        <SpendAnalytics />
 
         {/* ── Recent bills ───────────────────────── */}
         <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
