@@ -1,16 +1,16 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Printer, Link2, MessageCircle, Scissors, ReceiptText, Pencil } from 'lucide-react';
-import Modal from '../../../../components/ui/Modal';
+import { Printer, Link2, MessageCircle, Scissors, ReceiptText, Pencil } from 'lucide-react';
 import PosReceipt, { POS_RECEIPT_CSS, printPosReceipt } from '../../../../components/PosReceipt';
 import { api } from '../../../../lib/api';
-import { money, formatDate } from '../../../../lib/utils';
+import { money, formatDate, cn } from '../../../../lib/utils';
 import { Sale, Shop, MEASUREMENT_FIELDS } from '../../../../types';
-import { showToast } from '../../../../components/ui/Toast';
-import TopBar from '../../../../components/layout/TopBar';
 import InvoiceBody, { InvoiceSettlement as Settlement, InvoiceEdit } from '../../../../components/InvoiceBody';
+import {
+  PageHeader, PageBody, Button, ButtonLink, buttonClass, Card, CardHeader, DescItem, Badge, StatusBadge,
+  Skeleton, Modal, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../../components/ui';
 
 export default function BillDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -72,120 +72,171 @@ We truly appreciate your visit! Thank You!`;
     window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`, '_blank');
   }
 
+
   if (loading || !sale) {
     return (
       <div>
-        <TopBar title="Bill Details" />
-        <div className="p-6 space-y-4">
-          <div className="h-32 bg-[#f5f7fb] rounded-xl animate-pulse" />
-          <div className="h-96 bg-[#f5f7fb] rounded-xl animate-pulse" />
-        </div>
+        <PageHeader back={{ href: '/bills', label: 'Bill history' }} title="Bill details" />
+        <PageBody>
+          <div className="tf-print-flow grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] items-start">
+            <Skeleton className="h-[520px] rounded-2xl" />
+            <div className="space-y-5">
+              <Skeleton className="h-56 rounded-2xl" />
+              <Skeleton className="h-40 rounded-2xl" />
+            </div>
+          </div>
+        </PageBody>
       </div>
     );
   }
 
+  const due = Number(sale.amount_due) > 0;
+  const paidPct = Number(sale.total) > 0 ? Math.min(100, (Number(sale.amount_paid) / Number(sale.total)) * 100) : 0;
+
   return (
-    <div>
-      <TopBar title={`Invoice ${sale.invoice_no}`} />
-
-      <div className="p-6 space-y-5 max-w-4xl mx-auto">
-        {/* Toolbar — hidden on print */}
-        <div className="flex items-center justify-between gap-3 flex-wrap print:hidden">
-          <Link href="/bills" className="flex items-center gap-1.5 text-sm font-semibold text-[#798397] hover:text-[#20283b] transition-colors">
-            <ArrowLeft className="w-4 h-4" /> Back to Bill History
-          </Link>
-          <div className="flex gap-2 flex-wrap">
-            {sale.customer_id && (
-              <a
-                href={`/invoice/${encodeURIComponent(sale.invoice_no)}/${sale.customer_id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#3479e6] hover:bg-[#2a65c4] text-white text-sm font-semibold rounded-lg transition-colors"
-              >
-                <Link2 className="w-4 h-4" /> Public Link
-              </a>
-            )}
-            <button
-              onClick={sendWhatsApp}
-              disabled={!sale.customer_phone}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#25d366] hover:bg-[#1ebe59] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" /> WhatsApp
-            </button>
-            <button
-              onClick={() => setPosOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#c27a1a]/10 hover:bg-[#c27a1a] border border-[#c27a1a]/30 hover:border-[#c27a1a] text-[#9a5f10] hover:text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95"
-            >
-              <ReceiptText className="w-4 h-4" /> POS Bill
-            </button>
-            <Link
-              href={`/bills/${sale.id}/edit`}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95"
-            >
-              <Pencil className="w-4 h-4" /> Edit Bill
-            </Link>
-            <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#e5e9f0] hover:bg-[#f5f7fb] text-[#20283b] text-sm font-semibold rounded-lg transition-colors"
-            >
-              <Printer className="w-4 h-4" /> Print
-            </button>
-          </div>
-        </div>
-
-        <InvoiceBody sale={sale as any} shop={shop as any} settlements={settlements} edits={edits} showEditReason />
-
-        {sale.stitchings && sale.stitchings.length > 0 && (
-          <div className="bg-white rounded-xl border border-[#e4dcf7] shadow-sm p-5 tf-fade-in">
-            <h3 className="text-sm font-bold text-[#20283b] flex items-center gap-2 mb-3">
-              <Scissors className="w-4 h-4 text-[#7c4ddb]" /> Stitching Measurements <span className="font-normal text-[#798397]">(inches)</span>
-            </h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left text-[#798397] border-b border-[#eef1f6]">
-                    <th className="py-2 pr-3 font-semibold">Item</th>
-                    <th className="py-2 pr-3 font-semibold">Label</th>
-                    {MEASUREMENT_FIELDS.map(f => <th key={f.key} className="py-2 pr-3 font-semibold text-right whitespace-nowrap">{f.label}</th>)}
-                    <th className="py-2 pr-3 font-semibold text-right">Price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sale.stitchings.map(s => (
-                    <tr key={s.id} className="border-b last:border-b-0 border-[#eef1f6] align-top">
-                      <td className="py-2 pr-3 text-[#20283b]">
-                        <span className="font-semibold">{s.product_name}</span>
-                        <span className="text-[#798397]"> · {s.size} · Pc {s.piece_no}</span>
-                        {s.notes && <p className="text-[#798397] mt-0.5">{s.notes}</p>}
-                      </td>
-                      <td className="py-2 pr-3 font-semibold text-[#6b3fc4]">{s.label}</td>
-                      {MEASUREMENT_FIELDS.map(f => (
-                        <td key={f.key} className="py-2 pr-3 text-right tabular-nums text-[#20283b]">{s[f.key] != null ? Number(s[f.key]) : '—'}</td>
-                      ))}
-                      <td className="py-2 pr-3 text-right tabular-nums font-semibold text-[#20283b]">{money(Number(s.price || 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+    <div className="tf-fade-in">
+      <div className="tf-no-print print:hidden">
+        <PageHeader
+          back={{ href: '/bills', label: 'Bill history' }}
+          title={<span className="font-mono">{sale.invoice_no}</span>}
+          meta={
+            <>
+              <StatusBadge status={sale.payment_status} />
+              {Number(sale.edit_count) > 0 && <Badge tone="warning">Edited {sale.edit_count}×</Badge>}
+            </>
+          }
+          subtitle={<>{sale.customer_name || 'Walk-in'} · {formatDate(sale.date)}</>}
+          actions={
+            <>
+              <Button variant="secondary" icon={Printer} onClick={() => window.print()}>Print</Button>
+              <ButtonLink href={`/bills/${sale.id}/edit`} icon={Pencil}>Edit bill</ButtonLink>
+            </>
+          }
+        />
       </div>
 
+      <PageBody className="print:p-6 print:max-w-4xl print:mx-auto">
+        <div className="tf-print-flow grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] items-start">
+          {/* Invoice + stitching */}
+          <div className="space-y-5 min-w-0">
+            <InvoiceBody sale={sale as any} shop={shop as any} settlements={settlements} edits={edits} showEditReason />
+
+            {sale.stitchings && sale.stitchings.length > 0 && (
+              <Card padding="none" className="tf-fade-in tf-no-print print:hidden">
+                <CardHeader bordered icon={Scissors} title="Stitching measurements" description="All values in inches" />
+                <TableWrap flush>
+                  <THead>
+                    <Th>Item</Th>
+                    <Th>Label</Th>
+                    {MEASUREMENT_FIELDS.map(f => <Th key={f.key} align="right">{f.label}</Th>)}
+                    <Th align="right">Price</Th>
+                  </THead>
+                  <TBody>
+                    {sale.stitchings.map(s => (
+                      <Tr key={s.id} className="align-top">
+                        <Td className="min-w-[180px]">
+                          <span className="font-medium text-ink">{s.product_name}</span>
+                          <span className="text-muted"> · {s.size} · Pc {s.piece_no}</span>
+                          {s.notes && <p className="text-xs text-muted mt-0.5">{s.notes}</p>}
+                        </Td>
+                        <Td className="font-medium text-primary whitespace-nowrap">{s.label}</Td>
+                        {MEASUREMENT_FIELDS.map(f => (
+                          <Td key={f.key} align="right" className="tabular-nums text-ink">{s[f.key] != null ? Number(s[f.key]) : <span className="text-faint">—</span>}</Td>
+                        ))}
+                        <Td align="right" className="tabular-nums font-semibold text-ink whitespace-nowrap">{money(Number(s.price || 0))}</Td>
+                      </Tr>
+                    ))}
+                  </TBody>
+                </TableWrap>
+              </Card>
+            )}
+          </div>
+
+          {/* Sidebar — hidden on print */}
+          <aside className="tf-no-print space-y-5 lg:sticky lg:top-4 print:hidden">
+            <Card padding="none">
+              <div className="p-5">
+                <p className="text-[13px] font-medium text-muted">Bill total</p>
+                <p className="text-3xl font-bold text-ink tabular-nums tracking-tight mt-1">{money(sale.total)}</p>
+                <div className="mt-4 h-2 rounded-full bg-subtle overflow-hidden">
+                  <div
+                    className={cn('h-full rounded-full transition-[width] duration-700 ease-out', due ? 'bg-warning' : 'bg-success')}
+                    style={{ width: `${paidPct}%` }}
+                  />
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <p className="text-xs text-muted">Paid</p>
+                    <p className="font-semibold text-success tabular-nums">{money(sale.amount_paid)}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs text-muted">Due</p>
+                    <p className={cn('font-semibold tabular-nums', due ? 'text-danger' : 'text-faint')}>{money(sale.amount_due)}</p>
+                  </div>
+                </div>
+              </div>
+              <dl className="grid grid-cols-2 gap-4 px-5 py-4 border-t border-line-soft">
+                <DescItem label="Customer" value={sale.customer_name || '—'} className="col-span-2" />
+                <DescItem label="Phone" value={sale.customer_phone ? <span className="tabular-nums">+91 {sale.customer_phone}</span> : '—'} />
+                <DescItem label="Payment" value={sale.payment_method || '—'} />
+                <DescItem label="Date" value={formatDate(sale.date)} />
+                <DescItem label="Items" value={<span className="tabular-nums">{Array.isArray(sale.items) ? sale.items.length : '—'}</span>} />
+              </dl>
+            </Card>
+
+            <Card padding="md">
+              <CardHeader title="Share & print" />
+              <div className="grid grid-cols-1 gap-2">
+                <Button
+                  icon={MessageCircle}
+                  block
+                  onClick={sendWhatsApp}
+                  disabled={!sale.customer_phone}
+                  className="bg-[#25d366] hover:bg-[#25d366]/90 shadow-none"
+                >
+                  Send on WhatsApp
+                </Button>
+                {sale.customer_id && (
+                  <a
+                    href={`/invoice/${encodeURIComponent(sale.invoice_no)}/${sale.customer_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonClass({ variant: 'secondary', block: true })}
+                  >
+                    <Link2 className="w-4 h-4" /> Open public link
+                  </a>
+                )}
+                <Button variant="secondary" icon={ReceiptText} block onClick={() => setPosOpen(true)}>POS bill</Button>
+                <Button variant="secondary" icon={Printer} block onClick={() => window.print()}>Print A4 invoice</Button>
+              </div>
+            </Card>
+          </aside>
+        </div>
+      </PageBody>
+
       {/* POS Bill (thermal receipt) — view & print */}
-      <Modal open={posOpen} onClose={() => setPosOpen(false)} title="POS Bill" maxWidth="max-w-sm">
+      <Modal
+        open={posOpen}
+        onClose={() => setPosOpen(false)}
+        title="POS bill"
+        size="sm"
+        footer={
+          <Button
+            variant="dark"
+            icon={Printer}
+            block
+            onClick={() => posReceiptRef.current && printPosReceipt(posReceiptRef.current, `POS Bill ${sale.invoice_no}`)}
+          >
+            Print POS bill
+          </Button>
+        }
+      >
         <style>{POS_RECEIPT_CSS}</style>
-        <div className="bg-[#f5f7fb] rounded-xl p-3 border border-[#eef1f6]">
-          <div className="shadow-sm">
+        <div className="bg-subtle rounded-xl p-3 border border-line-soft">
+          <div className="shadow-card">
             <PosReceipt ref={posReceiptRef} sale={sale as any} shop={shop as any} edits={edits} />
           </div>
         </div>
-        <button
-          onClick={() => posReceiptRef.current && printPosReceipt(posReceiptRef.current, `POS Bill ${sale.invoice_no}`)}
-          className="w-full mt-4 flex items-center justify-center gap-2 py-2.5 bg-[#20283b] hover:bg-[#121827] text-white font-semibold rounded-lg text-sm transition-all duration-150 active:scale-[0.98]"
-        >
-          <Printer className="w-4 h-4" /> Print POS Bill
-        </button>
       </Modal>
 
       <style jsx global>{`

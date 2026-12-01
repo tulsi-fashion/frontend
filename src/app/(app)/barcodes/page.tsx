@@ -1,10 +1,15 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Printer, Search, X, ChevronDown, Tag, Package, CheckCheck, Barcode, QrCode } from 'lucide-react';
+import { Printer, Search, X, ChevronDown, Tag, Package, CheckCheck, Barcode, QrCode, Minus, Plus, Loader2 } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { Product } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
+import {
+  Button, IconButton, Card, CardHeader, CardFooter, Segmented, Chip, EmptyState, Spinner, Badge,
+  PageHeader, PageBody, labelClass, showToast,
+} from '../../../components/ui';
+import { cn } from '../../../lib/utils';
+
 
 interface BarcodeVariant {
   id: string; product_id: string; barcode: string; size: string;
@@ -211,8 +216,15 @@ export default function BarcodesPage() {
   const totalLabels = [...selectedIds].reduce((s, id) => s + (qtyMap[id] ?? 1), 0);
   const selectedVariants = selectedGroup?.variants.filter(v => selectedIds.has(v.id)) || [];
 
+  // keep the product dropdown mounted briefly after closing so it can animate out
+  const [dropMounted, setDropMounted] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDropMounted(isOpen), isOpen ? 0 : 160);
+    return () => clearTimeout(t);
+  }, [isOpen]);
+
   return (
-    <div className="flex flex-col h-full">
+    <div>
       <style>{`
         @media print {
           body * { visibility: hidden !important; }
@@ -225,257 +237,255 @@ export default function BarcodesPage() {
         input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; }
       `}</style>
 
-      <div className="flex flex-1 overflow-hidden gap-0">
+      <PageHeader
+        title="Barcode labels"
+        subtitle="Generate and print price stickers for your products"
+        actions={labels.length > 0 ? (
+          <Button icon={Printer} onClick={() => window.print()} className="tf-fade-in">
+            Print all ({labels.length})
+          </Button>
+        ) : undefined}
+      />
 
-        {/* ── LEFT PANEL ─────────────────────────────────────────── */}
-        <div className="w-90 shrink-0 flex flex-col border-r border-[#e5e9f0] bg-[#fafbfc] overflow-y-auto">
+      <PageBody>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] gap-5 items-start">
 
-          {/* Label type tabs */}
-          <div className="p-4 pb-0 bg-white">
-            <p className="text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-2">Label Type</p>
-            <div className="relative grid grid-cols-2 p-1 rounded-xl bg-[#f0f3f8]" role="tablist">
-              <span
-                aria-hidden="true"
-                className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                style={{ transform: labelType === 'qr' ? 'translateX(100%)' : 'translateX(0)' }}
-              />
-              {LABEL_TABS.map(({ key, label, hint, Icon }) => {
-                const active = labelType === key;
-                return (
-                  <button
-                    key={key}
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setLabelType(key)}
-                    className={`relative z-10 flex items-center justify-center gap-1.5 py-2 text-sm font-bold rounded-lg transition-colors duration-200 ${active ? 'text-[#237a59]' : 'text-[#798397] hover:text-[#20283b]'}`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {label}
-                    <span className={`text-[9px] font-black px-1 py-px rounded transition-colors duration-200 ${active ? 'bg-[#eaf5ef] text-[#237a59]' : 'bg-white/70 text-[#98a2b6]'}`}>{hint}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Search */}
-          <div className="p-4 border-b border-[#e5e9f0] bg-white">
-            <p className="text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-2">Select Product</p>
-            <div className="relative" ref={dropdownRef}>
-              <div
-                onClick={() => setIsOpen(true)}
-                className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border bg-white cursor-text transition-all duration-150 ${isOpen ? 'border-[#237a59] ring-2 ring-[#237a59]/15' : 'border-[#e5e9f0] hover:border-[#c5cdd8]'}`}
-              >
-                <Search className="w-4 h-4 text-[#98a2b6] shrink-0" />
-                <input
-                  type="text" placeholder="Search product…"
-                  value={searchTerm} onChange={e => handleSearch(e.target.value)} onFocus={() => setIsOpen(true)}
-                  className="flex-1 text-sm text-[#20283b] bg-transparent outline-none placeholder-[#c2cad6]"
+          {/* ── Setup ─────────────────────────────────────────────── */}
+          <Card padding="none" className="lg:sticky lg:top-4">
+            <div className="p-5 space-y-5">
+              {/* Label type */}
+              <div>
+                <p className={labelClass}>Label type</p>
+                <Segmented<LabelType>
+                  block
+                  value={labelType}
+                  onChange={setLabelType}
+                  options={LABEL_TABS.map(({ key, label, hint, Icon }) => ({
+                    value: key,
+                    icon: Icon,
+                    label: <>{label}<span className="text-[10px] font-medium text-faint">{hint}</span></>,
+                  }))}
                 />
-                {(selectedGroup || searchTerm) ? (
-                  <button onClick={e => { e.stopPropagation(); clearAll(); }} className="text-[#b0bac9] hover:text-[#5b6b82] transition-colors">
-                    <X className="w-4 h-4" />
-                  </button>
-                ) : <ChevronDown className={`w-4 h-4 text-[#b0bac9] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />}
               </div>
 
-              {isOpen && (
-                <div className="absolute z-50 w-full mt-1 bg-white border border-[#e5e9f0] rounded-xl shadow-2xl overflow-hidden">
-                  <div ref={listRef} onScroll={handleListScroll} className="max-h-64 overflow-y-auto">
-                    {loadingInitial ? (
-                      <div className="py-8 flex flex-col items-center gap-2">
-                        <div className="w-5 h-5 border-2 border-[#237a59] border-t-transparent rounded-full animate-spin" />
-                        <span className="text-xs text-[#98a2b6]">Loading…</span>
-                      </div>
-                    ) : groups.length === 0 ? (
-                      <div className="py-8 text-center text-sm text-[#98a2b6]">No products found</div>
-                    ) : (
-                      <>
-                        {groups.map(g => (
-                          <button key={g.baseSku} onMouseDown={e => e.preventDefault()} onClick={() => selectGroup(g)}
-                            className={`w-full flex items-center gap-3 px-3 py-2.5 text-left border-b border-[#f5f7fb] last:border-0 transition-colors ${selectedGroup?.baseSku === g.baseSku ? 'bg-[#eaf5ef]' : 'hover:bg-[#f5f7fb]'}`}>
-                            {g.photo_url
-                              ? <img src={g.photo_url} alt="" className="w-8 h-8 rounded-lg object-cover shrink-0 border border-[#e5e9f0]" />
-                              : <div className="w-8 h-8 rounded-lg bg-[#f0f3f8] flex items-center justify-center shrink-0"><Tag className="w-3.5 h-3.5 text-[#98a2b6]" /></div>
-                            }
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-[#20283b] truncate">{g.name}</p>
-                              <p className="text-[11px] text-[#98a2b6] font-mono">{g.baseSku} · {g.variants.length} sizes</p>
-                            </div>
-                            {selectedGroup?.baseSku === g.baseSku && <div className="w-1.5 h-1.5 rounded-full bg-[#237a59] shrink-0 ml-auto" />}
-                          </button>
-                        ))}
-                        {loadingMore && <div className="py-3 flex justify-center"><div className="w-4 h-4 border-2 border-[#237a59] border-t-transparent rounded-full animate-spin" /></div>}
-                        {!hasMore && !loadingMore && groups.length > 0 && <p className="py-2 text-center text-[11px] text-[#c2cad6]">All {groups.length} products loaded</p>}
-                      </>
+              {/* Product picker */}
+              <div>
+                <p className={labelClass}>Product</p>
+                <div className="relative" ref={dropdownRef}>
+                  <div
+                    onClick={() => setIsOpen(true)}
+                    className={cn(
+                      'flex items-center gap-2 h-10 px-3 rounded-lg border bg-surface cursor-text transition-all duration-150',
+                      isOpen ? 'border-primary ring-[3px] ring-primary/15' : 'border-line hover:border-line-strong',
                     )}
+                  >
+                    <Search className="w-4 h-4 text-faint shrink-0" />
+                    <input
+                      type="text" placeholder="Search product…"
+                      value={searchTerm} onChange={e => handleSearch(e.target.value)} onFocus={() => setIsOpen(true)}
+                      className="flex-1 min-w-0 text-sm text-ink bg-transparent outline-none placeholder:text-faint"
+                    />
+                    {(selectedGroup || searchTerm) ? (
+                      <button
+                        type="button"
+                        aria-label="Clear"
+                        onClick={e => { e.stopPropagation(); clearAll(); }}
+                        className="p-1 rounded-md text-faint hover:text-ink hover:bg-subtle transition-colors tf-fade-in"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    ) : <ChevronDown className={cn('w-4 h-4 text-faint transition-transform duration-200', isOpen && 'rotate-180 text-primary')} />}
                   </div>
+
+                  {(isOpen || dropMounted) && (
+                    <div className={cn(
+                      'absolute z-50 w-full mt-1.5 bg-surface border border-line rounded-xl shadow-pop overflow-hidden',
+                      isOpen ? 'tf-drop-in' : 'tf-drop-out',
+                    )}>
+                      <div ref={listRef} onScroll={handleListScroll} className="max-h-72 overflow-y-auto p-1.5">
+                        {loadingInitial ? (
+                          <div className="py-8 flex flex-col items-center gap-2">
+                            <Spinner className="w-5 h-5" />
+                            <span className="text-xs text-muted">Loading…</span>
+                          </div>
+                        ) : groups.length === 0 ? (
+                          <EmptyState compact icon={Search} title="No products found" />
+                        ) : (
+                          <>
+                            {groups.map(g => {
+                              const active = selectedGroup?.baseSku === g.baseSku;
+                              return (
+                                <button
+                                  key={g.baseSku}
+                                  type="button"
+                                  onMouseDown={e => e.preventDefault()}
+                                  onClick={() => selectGroup(g)}
+                                  className={cn(
+                                    'w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-left transition-colors',
+                                    active ? 'bg-primary-soft' : 'hover:bg-soft',
+                                  )}
+                                >
+                                  {g.photo_url
+                                    ? <img src={g.photo_url} alt="" className="w-9 h-9 rounded-lg object-cover shrink-0 border border-line" />
+                                    : <span className="w-9 h-9 rounded-lg bg-subtle flex items-center justify-center shrink-0"><Tag className="w-4 h-4 text-faint" /></span>}
+                                  <span className="min-w-0 flex-1">
+                                    <span className={cn('block text-sm font-medium truncate', active ? 'text-primary' : 'text-ink')}>{g.name}</span>
+                                    <span className="block text-xs text-muted"><span className="font-mono">{g.baseSku}</span> · {g.variants.length} sizes</span>
+                                  </span>
+                                  {active && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
+                                </button>
+                              );
+                            })}
+                            {loadingMore && <div className="py-3 flex justify-center"><Loader2 className="w-4 h-4 text-primary animate-spin" /></div>}
+                            {!hasMore && !loadingMore && groups.length > 0 && (
+                              <p className="py-2 text-center text-xs text-faint">All {groups.length} products loaded</p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
+              </div>
+
+              {selectedGroup ? (
+                <div key={selectedGroup.baseSku} className="space-y-5 tf-fade-in">
+                  {/* Selected product */}
+                  <div className="p-3 rounded-xl bg-soft border border-line-soft flex items-center gap-3">
+                    {selectedGroup.photo_url
+                      ? <img src={selectedGroup.photo_url} alt="" className="w-12 h-12 rounded-lg object-cover border border-line shrink-0" />
+                      : <span className="w-12 h-12 rounded-lg bg-surface border border-line flex items-center justify-center shrink-0"><Package className="w-5 h-5 text-faint" /></span>}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-ink truncate">{selectedGroup.name}</p>
+                      <p className="text-xs text-muted mt-0.5 truncate">
+                        <span className="font-mono">{selectedGroup.baseSku}</span>
+                        {selectedGroup.category && <span> · {selectedGroup.category}</span>}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Size picker */}
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <p className={labelClass}>Sizes</p>
+                      <div className="flex items-center gap-1 mb-1.5">
+                        <Button
+                          size="xs" variant="ghost"
+                          onClick={() => {
+                            const ids = new Set(selectedGroup.variants.map(v => v.id));
+                            setSelectedIds(ids);
+                            setQtyMap(q => { const n = { ...q }; selectedGroup.variants.forEach(v => { if (!n[v.id]) n[v.id] = Math.max(1, v.stock ?? 1); }); return n; });
+                            setLabels([]);
+                          }}
+                        >
+                          Select all
+                        </Button>
+                        <Button size="xs" variant="ghost" onClick={() => { setSelectedIds(new Set()); setLabels([]); }}>
+                          Clear
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedGroup.variants.map(v => (
+                        <Chip
+                          key={v.id}
+                          active={selectedIds.has(v.id)}
+                          onClick={() => toggleVariant(v.id)}
+                          className={cn('h-9 px-4 text-sm transition-colors duration-150', v.stock === 0 && 'opacity-50')}
+                        >
+                          {v.size}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Qty per size */}
+                  {selectedVariants.length > 0 && (
+                    <div className="tf-fade-in">
+                      <p className={labelClass}>Labels per size</p>
+                      <div className="rounded-xl border border-line divide-y divide-line-soft tf-list-in">
+                        {selectedVariants.map(v => (
+                          <div key={v.id} className="flex items-center gap-3 px-3 py-2.5">
+                            <span className="min-w-9 h-9 px-1.5 rounded-lg bg-primary-soft text-primary text-xs font-semibold flex items-center justify-center shrink-0">
+                              {v.size.slice(0, 3)}
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium text-ink tabular-nums">₹{v.selling_price}</p>
+                              <p className="text-xs text-muted font-mono truncate">{v.barcode}</p>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                              <IconButton size="sm" variant="secondary" icon={Minus} label="Decrease" onClick={() => setQty(v.id, (qtyMap[v.id] ?? 1) - 1)} />
+                              <input
+                                type="number" min="1" max="999"
+                                aria-label={`Labels for size ${v.size}`}
+                                value={qtyMap[v.id] ?? 1}
+                                onChange={e => setQty(v.id, parseInt(e.target.value))}
+                                className="w-12 h-7 rounded-md border border-line bg-surface text-sm text-center font-semibold tabular-nums text-ink focus:outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15 transition-colors"
+                              />
+                              <IconButton size="sm" variant="secondary" icon={Plus} label="Increase" onClick={() => setQty(v.id, (qtyMap[v.id] ?? 1) + 1)} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <EmptyState compact icon={Tag} title="No product selected" description="Search and pick a product above to get started." />
               )}
             </div>
-          </div>
 
-          {/* Product info + variant selector */}
-          {selectedGroup ? (
-            <>
-              {/* Product card */}
-              <div className="mx-4 mt-4 p-3 bg-white rounded-xl border border-[#e5e9f0] flex items-center gap-3">
-                {selectedGroup.photo_url
-                  ? <img src={selectedGroup.photo_url} alt="" className="w-12 h-12 rounded-lg object-cover border border-[#e5e9f0] shrink-0" />
-                  : <div className="w-12 h-12 rounded-lg bg-[#f0f3f8] flex items-center justify-center shrink-0"><Package className="w-5 h-5 text-[#98a2b6]" /></div>
-                }
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#20283b] truncate">{selectedGroup.name}</p>
-                  <p className="text-[11px] text-[#98a2b6] mt-0.5">
-                    <span className="font-mono text-[#3479e6]">{selectedGroup.baseSku}</span>
-                    {selectedGroup.category && <span> · {selectedGroup.category}</span>}
-                  </p>
-                </div>
-              </div>
-
-              {/* Size picker */}
-              <div className="px-4 mt-4">
-                <div className="flex items-center justify-between mb-2.5">
-                  <p className="text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest">Select Sizes</p>
-                  <div className="flex gap-2">
-                    <button onClick={() => {
-                      const ids = new Set(selectedGroup.variants.map(v => v.id));
-                      setSelectedIds(ids);
-                      setQtyMap(q => { const n = { ...q }; selectedGroup.variants.forEach(v => { if (!n[v.id]) n[v.id] = Math.max(1, v.stock ?? 1); }); return n; });
-                      setLabels([]);
-                    }} className="text-[11px] font-semibold text-[#237a59] hover:underline">All</button>
-                    <span className="text-[#d0d8e4] text-xs">·</span>
-                    <button onClick={() => { setSelectedIds(new Set()); setLabels([]); }} className="text-[11px] font-semibold text-[#98a2b6] hover:underline">None</button>
+            {selectedGroup && (
+              <CardFooter className="flex-col items-stretch gap-3">
+                {selectedIds.size > 0 && (
+                  <div className="flex items-center justify-between text-xs text-muted tf-fade-in">
+                    <span><span className="font-semibold text-ink tabular-nums">{selectedIds.size}</span> size{selectedIds.size !== 1 ? 's' : ''}</span>
+                    <span><span className="font-semibold text-ink tabular-nums">{totalLabels}</span> label{totalLabels !== 1 ? 's' : ''} in total</span>
                   </div>
-                </div>
+                )}
+                <Button icon={CheckCheck} block onClick={generate} disabled={selectedIds.size === 0}>
+                  {selectedIds.size === 0 ? 'Select sizes to continue' : `Generate ${totalLabels} label${totalLabels !== 1 ? 's' : ''}`}
+                </Button>
+              </CardFooter>
+            )}
+          </Card>
 
-                <div className="flex flex-wrap gap-2">
-                  {selectedGroup.variants.map(v => {
-                    const isSel = selectedIds.has(v.id);
-                    return (
-                      <button
-                        key={v.id}
-                        onClick={() => toggleVariant(v.id)}
-                        className={`px-3.5 py-2 rounded-xl text-sm font-bold border-2 transition-all duration-150 active:scale-95 ${isSel
-                          ? 'bg-[#237a59] border-[#237a59] text-white shadow-sm'
-                          : 'bg-white border-[#e5e9f0] text-[#5b6b82] hover:border-[#237a59]/40'
-                        } ${v.stock === 0 ? 'opacity-50' : ''}`}
-                      >
-                        {v.size}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Qty controls for selected variants */}
-              {selectedIds.size > 0 && (
-                <div className="px-4 mt-4">
-                  <p className="text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-2.5">Quantity per Size</p>
-                  <div className="space-y-2">
-                    {selectedGroup.variants.filter(v => selectedIds.has(v.id)).map(v => (
-                      <div key={v.id} className="flex items-center gap-3 bg-white rounded-xl border border-[#e5e9f0] px-3 py-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-[#237a59] flex items-center justify-center shrink-0">
-                          <span className="text-[11px] font-black text-white">{v.size.slice(0, 3)}</span>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-[#20283b]">{v.size}</p>
-                          <p className="text-[10px] text-[#98a2b6] font-mono truncate">{v.barcode}</p>
-                        </div>
-                        <p className="text-sm font-black text-[#237a59] shrink-0">₹{v.selling_price}</p>
-                        {/* Qty */}
-                        <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
-                          <button onClick={() => setQty(v.id, (qtyMap[v.id] ?? 1) - 1)}
-                            className="w-7 h-7 rounded-lg border border-[#e5e9f0] bg-[#f5f7fb] hover:bg-[#eef0f5] text-[#5b6b82] font-bold text-base flex items-center justify-center transition-colors active:scale-90 leading-none">
-                            −
-                          </button>
-                          <input
-                            type="number" min="1" max="999"
-                            value={qtyMap[v.id] ?? 1}
-                            onChange={e => setQty(v.id, parseInt(e.target.value))}
-                            className="w-12 py-1 rounded-lg border border-[#e5e9f0] text-sm text-center font-bold text-[#20283b] focus:outline-none focus:border-[#237a59] transition-colors"
-                          />
-                          <button onClick={() => setQty(v.id, (qtyMap[v.id] ?? 1) + 1)}
-                            className="w-7 h-7 rounded-lg border border-[#e5e9f0] bg-[#f5f7fb] hover:bg-[#eef0f5] text-[#5b6b82] font-bold text-base flex items-center justify-center transition-colors active:scale-90 leading-none">
-                            +
-                          </button>
-                        </div>
-                      </div>
+          {/* ── Preview ───────────────────────────────────────────── */}
+          <Card padding="none" className="overflow-hidden">
+            <CardHeader
+              bordered
+              title="Preview"
+              description={labels.length > 0
+                ? `${labelType === 'qr' ? 'QR code' : 'Barcode'} labels · ${labels.length} sticker${labels.length !== 1 ? 's' : ''} ready to print`
+                : 'Generated labels appear here'}
+              actions={labels.length > 0 ? (
+                <>
+                  <Badge tone="primary">{labelType === 'qr' ? 'QR · 2D' : 'Barcode · 1D'}</Badge>
+                  <Button size="sm" variant="secondary" icon={Printer} onClick={() => window.print()}>Print</Button>
+                </>
+              ) : undefined}
+            />
+            <div className="bg-soft min-h-[360px] lg:min-h-[520px]">
+              {labels.length > 0 ? (
+                <div className="p-4 sm:p-6">
+                  <div key={labelType} className="flex flex-wrap gap-3 justify-center sm:justify-start tf-fade-in">
+                    {labels.map((item, i) => (
+                      <Label key={`${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
                     ))}
                   </div>
                 </div>
+              ) : (
+                <EmptyState
+                  icon={Printer}
+                  title="No labels generated yet"
+                  description="Select a product and sizes, then click Generate."
+                  className="py-24"
+                />
               )}
-
-              {/* Summary + generate */}
-              <div className="p-4 mt-4 border-t border-[#e5e9f0] bg-white sticky bottom-0">
-                {selectedIds.size > 0 && (
-                  <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="text-xs text-[#98a2b6]">
-                      <span className="font-bold text-[#20283b]">{selectedIds.size}</span> size{selectedIds.size !== 1 ? 's' : ''}
-                    </span>
-                    <span className="text-xs text-[#98a2b6]">
-                      <span className="font-bold text-[#20283b]">{totalLabels}</span> total label{totalLabels !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-                )}
-                <button
-                  onClick={generate}
-                  disabled={selectedIds.size === 0}
-                  className="w-full flex items-center justify-center gap-2 py-3 bg-[#237a59] hover:bg-[#1d6649] disabled:bg-[#e5e9f0] disabled:text-[#b0bac9] disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl transition-all duration-150 active:scale-[0.98]"
-                >
-                  <CheckCheck className="w-4 h-4" />
-                  {selectedIds.size === 0 ? 'Select sizes to continue' : `Generate ${totalLabels} Label${totalLabels !== 1 ? 's' : ''}`}
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6 py-16">
-              <div className="w-14 h-14 rounded-2xl bg-[#f0f3f8] flex items-center justify-center">
-                <Tag className="w-6 h-6 text-[#c2cad6]" />
-              </div>
-              <p className="text-sm font-semibold text-[#98a2b6]">Search and select a product above to get started</p>
             </div>
-          )}
+          </Card>
         </div>
-
-        {/* ── RIGHT PANEL: Preview ─────────────────────────────────── */}
-        <div className="flex-1 flex flex-col bg-[#f5f7fb] overflow-hidden">
-          {labels.length > 0 ? (
-            <>
-              {/* Preview header */}
-              <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-[#e5e9f0]">
-                <div>
-                  <p className="font-bold text-[#20283b] text-sm">{labelType === 'qr' ? 'QR Code' : 'Barcode'} Label Preview</p>
-                  <p className="text-xs text-[#98a2b6] mt-0.5">{labels.length} sticker{labels.length !== 1 ? 's' : ''} ready to print</p>
-                </div>
-                <button onClick={() => window.print()}
-                  className="flex items-center gap-2 px-5 py-2.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-bold rounded-xl transition-all duration-150 active:scale-95 shadow-sm shadow-[#237a59]/20">
-                  <Printer className="w-4 h-4" /> Print All ({labels.length})
-                </button>
-              </div>
-
-              {/* Labels grid */}
-              <div className="flex-1 overflow-y-auto p-6">
-                <div key={labelType} className="flex flex-wrap gap-3 tf-fade-in">
-                  {labels.map((item, i) => (
-                    <Label key={`${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
-                  ))}
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center gap-4 text-center px-10">
-              <div className="w-16 h-16 rounded-2xl bg-white border border-[#e5e9f0] shadow-sm flex items-center justify-center">
-                <Printer className="w-7 h-7 text-[#c2cad6]" />
-              </div>
-              <div>
-                <p className="font-bold text-[#5b6b82] text-base">No labels generated yet</p>
-                <p className="text-sm text-[#98a2b6] mt-1">Select a product and sizes on the left, then click Generate</p>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      </PageBody>
 
       {/* Hidden print area */}
       <div id="print-area">

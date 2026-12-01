@@ -1,19 +1,20 @@
 'use client';
 import { Fragment, useEffect, useState, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import {
-  Search, Printer, Plus, Trash2, RefreshCw, Package, X, ImageIcon, Eye, Filter,
-  CheckCircle2, ScanBarcode, ChevronLeft, ChevronRight, ChevronDown, Pencil,
+  Printer, Plus, Trash2, RefreshCw, Package, X, ImageIcon, Eye, SlidersHorizontal,
+  CheckCircle2, ScanBarcode, ChevronLeft, ChevronRight, ChevronDown, Pencil, Minus,
   Loader2 as Loader2Icon,
 } from 'lucide-react';
 import ImageUpload from '../../../components/ui/ImageUpload';
-import Modal from '../../../components/ui/Modal';
+import {
+  PageHeader, PageBody, Button, ButtonLink, IconButton, Input, SearchInput, Textarea, Checkbox,
+  Field, FormGrid, FormSection, Card, CardHeader, Badge, StatusBadge, EmptyState, SkeletonRows,
+  Chip, Modal, ConfirmDialog, TableWrap, THead, Th, TBody, Tr, Td, Select, MultiSelect, showToast,
+} from '../../../components/ui';
 import { api } from '../../../lib/api';
-import { money, today } from '../../../lib/utils';
+import { cn, money, today } from '../../../lib/utils';
 import { Product, ProductVariant } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
-import Select from '../../../components/ui/Select';
-import MultiSelect from '../../../components/ui/MultiSelect';
 import { useMasterDropdown } from '../../../lib/useMasterDropdown';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
@@ -52,7 +53,9 @@ const BLOCKED_KEYS = new Set(['e', 'E', '+', '-']);
 const onPriceKey = (e: React.KeyboardEvent<HTMLInputElement>) => { if (BLOCKED_KEYS.has(e.key)) e.preventDefault(); };
 const cleanPrice = (v: string) => v.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
 
-function Switch({ on, busy, onClick, title }: { on: boolean; busy?: boolean; onClick: () => void; title: string }) {
+
+/** On/off toggle with an in-knob spinner while the request runs (kit Switch has no busy state). */
+function BusySwitch({ on, busy, onClick, title }: { on: boolean; busy?: boolean; onClick: () => void; title: string }) {
   return (
     <button
       type="button"
@@ -61,46 +64,185 @@ function Switch({ on, busy, onClick, title }: { on: boolean; busy?: boolean; onC
       aria-busy={busy}
       disabled={busy}
       title={title}
+      aria-label={title}
       onClick={onClick}
-      className={`relative w-10 h-[22px] rounded-full flex-shrink-0 transition-colors duration-300 ease-out ${on ? 'bg-[#237a59]' : 'bg-[#cfd6e2]'} ${busy ? 'cursor-wait' : 'active:scale-95'}`}
+      className={cn(
+        'relative inline-flex items-center w-10 h-[22px] p-[2px] rounded-full shrink-0 transition-colors duration-300 ease-out',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        on ? 'bg-primary' : 'bg-line-strong',
+        busy ? 'cursor-wait' : 'active:scale-95',
+      )}
     >
       <span
-        className={`absolute top-[3px] left-[3px] w-4 h-4 rounded-full bg-white shadow flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] ${on ? 'translate-x-[18px]' : ''}`}
+        className={cn(
+          'w-[18px] h-[18px] rounded-full bg-white shadow-sm flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]',
+          on && 'translate-x-[18px]',
+        )}
       >
-        {busy && <Loader2Icon className={`w-3 h-3 animate-spin ${on ? 'text-[#237a59]' : 'text-[#98a2b6]'}`} />}
+        {busy && <Loader2Icon className={cn('w-3 h-3 animate-spin', on ? 'text-primary' : 'text-faint')} />}
       </span>
     </button>
   );
 }
 
-function AnimatedCollapse({ open, children }: { open: boolean; children: React.ReactNode }) {
+/** Table cell whose content smoothly expands / collapses (variant sub-rows). */
+function CollapseCell({ open, children, className, align, colSpan }: {
+  open: boolean; children?: React.ReactNode; className?: string; align?: 'left' | 'right' | 'center'; colSpan?: number;
+}) {
   return (
-    <tr>
-      <td colSpan={10} className="!p-0 !border-0">
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateRows: open ? '1fr' : '0fr',
-            opacity: open ? 1 : 0,
-            transition: 'grid-template-rows 300ms cubic-bezier(0.4, 0, 0.2, 1), opacity 250ms ease',
-          }}
-        >
-          <div style={{ overflow: 'hidden', minHeight: 0 }}>
-            <table className="w-full">
-              <tbody>{children}</tbody>
-            </table>
-          </div>
+    <Td align={align} colSpan={colSpan} className={cn('py-0', className)}>
+      <div
+        className={cn(
+          'grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.4,0,.2,1)]',
+          open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+        )}
+      >
+        <div className="overflow-hidden min-h-0">
+          <div className="py-2">{children}</div>
         </div>
-      </td>
-    </tr>
+      </div>
+    </Td>
+  );
+}
+
+/** Icon-only link styled like the kit's ghost IconButton. */
+function IconLink({ href, label, icon: Icon }: { href: string; label: string; icon: React.ComponentType<{ className?: string }> }) {
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 text-muted hover:bg-subtle hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+    >
+      <Icon className="w-4 h-4" />
+    </Link>
   );
 }
 
 function StockPill({ stock }: { stock: number }) {
-  if (stock === 0) return <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#fff0f1] text-[#b32642]">OUT</span>;
-  if (stock <= 2)  return <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#fff8e8] text-[#a55b00]">{stock}</span>;
-  return                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#e6f5eb] text-[#16804a]">{stock}</span>;
+  if (stock === 0) return <StatusBadge status="out_of_stock" label="Out" />;
+  if (stock <= 2) return <Badge tone="warning" dot className="tabular-nums">{stock}</Badge>;
+  return <Badge tone="success" dot className="tabular-nums">{stock}</Badge>;
 }
+
+function Thumb({ src, alt = '', size = 'md', dim }: { src?: string; alt?: string; size?: 'sm' | 'md'; dim?: boolean }) {
+  const box = size === 'sm' ? 'w-8 h-8 rounded-md' : 'w-11 h-11 rounded-xl';
+  if (src) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt={alt} className={cn(box, 'object-cover border border-line shrink-0', dim && 'opacity-40 grayscale')} />;
+  }
+  return (
+    <div className={cn(box, 'bg-subtle border border-line-soft flex items-center justify-center shrink-0', dim && 'opacity-50')}>
+      <ImageIcon className={size === 'sm' ? 'w-3.5 h-3.5 text-faint' : 'w-4 h-4 text-faint'} />
+    </div>
+  );
+}
+
+/** Compact page list: 1 … (page-1) page (page+1) … last */
+function Pagination({ page, totalPages, onChange }: { page: number; totalPages: number; onChange: (p: number) => void }) {
+  const pages: (number | 'dots')[] = [];
+  const win = 1;
+  const start = Math.max(2, page - win);
+  const end = Math.min(totalPages - 1, page + win);
+  pages.push(1);
+  if (start > 2) pages.push('dots');
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (end < totalPages - 1) pages.push('dots');
+  if (totalPages > 1) pages.push(totalPages);
+  return (
+    <div className="flex items-center gap-1">
+      <IconButton icon={ChevronLeft} label="Previous page" variant="secondary" size="sm" className="w-8 h-8" onClick={() => onChange(page - 1)} disabled={page <= 1} />
+      {pages.map((pg, i) =>
+        pg === 'dots' ? (
+          <span key={`d-${i}`} className="px-1 text-faint select-none">…</span>
+        ) : (
+          <button
+            key={pg}
+            type="button"
+            onClick={() => onChange(pg)}
+            aria-current={page === pg ? 'page' : undefined}
+            className={cn(
+              'min-w-8 h-8 px-2 rounded-lg text-[13px] font-medium tabular-nums transition-colors',
+              page === pg ? 'bg-primary text-white shadow-sm shadow-primary/20' : 'text-muted hover:bg-subtle hover:text-ink',
+            )}
+          >
+            {pg}
+          </button>
+        ),
+      )}
+      <IconButton icon={ChevronRight} label="Next page" variant="secondary" size="sm" className="w-8 h-8" onClick={() => onChange(page + 1)} disabled={page >= totalPages} />
+    </div>
+  );
+}
+
+/** Per-size price override + photo override controls, shared by the add and edit forms. */
+function VariantOverrides({
+  useSharedPrice, sellingPrice, purchasePrice, mainSelling, mainPurchase,
+  onShared, onSelling, onPurchase,
+  useMainPhoto, photoUrls, onMainPhoto, onRemovePhoto, onAddPhotos,
+}: {
+  useSharedPrice: boolean; sellingPrice: string; purchasePrice: string; mainSelling: string; mainPurchase: string;
+  onShared: (v: boolean) => void; onSelling: (v: string) => void; onPurchase: (v: string) => void;
+  useMainPhoto: boolean; photoUrls: string[]; onMainPhoto: (v: boolean) => void;
+  onRemovePhoto: (url: string) => void; onAddPhotos: (urls: string[]) => void;
+}) {
+  return (
+    <div className="mt-3 pt-3 border-t border-line-soft space-y-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Checkbox
+          label={<span className="text-[13px] font-normal text-ink-2">Use main price</span>}
+          checked={useSharedPrice}
+          onChange={e => onShared(e.target.checked)}
+        />
+        {useSharedPrice && mainSelling && (
+          <span className="text-[13px] font-semibold text-ink tabular-nums tf-fade-in">₹ {mainSelling}</span>
+        )}
+      </div>
+      {!useSharedPrice && (
+        <div className="grid grid-cols-2 gap-3 max-w-sm tf-fade-in">
+          <Field label="Selling price">
+            <Input
+              inputSize="sm" prefix="₹" type="number" min="0" step="0.01"
+              value={sellingPrice}
+              onKeyDown={onPriceKey}
+              onChange={e => onSelling(cleanPrice(e.target.value))}
+              placeholder={mainSelling || '0.00'}
+              className="tabular-nums"
+            />
+          </Field>
+          <Field label="Purchase price">
+            <Input
+              inputSize="sm" prefix="₹" type="number" min="0" step="0.01"
+              value={purchasePrice}
+              onKeyDown={onPriceKey}
+              onChange={e => onPurchase(cleanPrice(e.target.value))}
+              placeholder={mainPurchase || '0.00'}
+              className="tabular-nums"
+            />
+          </Field>
+        </div>
+      )}
+      <Checkbox
+        label={<span className="text-[13px] font-normal text-ink-2">Use main photos</span>}
+        checked={useMainPhoto}
+        onChange={e => onMainPhoto(e.target.checked)}
+      />
+      {!useMainPhoto && (
+        <div className="tf-fade-in">
+          <ImageUpload
+            label=""
+            multiple
+            existingUrls={photoUrls}
+            onRemoveExisting={onRemovePhoto}
+            onMultipleChange={onAddPhotos}
+            folder="products/variants"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 function flattenProducts(products: Product[]): FlatRow[] {
   const rows: FlatRow[] = [];
@@ -146,6 +288,9 @@ export default function ProductsPage() {
   const [togglingVariantId, setTogglingVariantId] = useState<string | null>(null);
   const [deletingVariantId, setDeletingVariantId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [confirmTarget, setConfirmTarget] = useState<
+    { kind: 'product'; id: string } | { kind: 'variant'; variantId: string; productId: string } | null
+  >(null);
 
   const [showFilters, setShowFilters] = useState(false);
   const [filterCategory, setFilterCategory] = useState('');
@@ -461,8 +606,11 @@ export default function ProductsPage() {
     }
   }
 
-  async function handleDeleteVariant(variantId: string, productId: string) {
-    if (!confirm('Remove this variant? It will be hidden from all lists.')) return;
+  function handleDeleteVariant(variantId: string, productId: string) {
+    setConfirmTarget({ kind: 'variant', variantId, productId });
+  }
+
+  async function performDeleteVariant(variantId: string, productId: string) {
     setDeletingVariantId(variantId);
     try {
       const res = await api.delete(`/api/products/variant/${variantId}`);
@@ -479,8 +627,19 @@ export default function ProductsPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm('Delete this product and all its variants?')) return;
+  function handleDelete(id: string) {
+    setConfirmTarget({ kind: 'product', id });
+  }
+
+  function runConfirmedDelete() {
+    const t = confirmTarget;
+    setConfirmTarget(null);
+    if (!t) return;
+    if (t.kind === 'variant') performDeleteVariant(t.variantId, t.productId);
+    else performDelete(t.id);
+  }
+
+  async function performDelete(id: string) {
     try {
       await api.delete(`/api/products/${id}`);
       showToast('Product deleted');
@@ -566,209 +725,221 @@ export default function ProductsPage() {
     setFilterStatus('');
   }
 
+  const panelFilterCount = [filterSizes.length > 0, filterPriceMin, filterPriceMax, filterStatus].filter(Boolean).length;
+  const formId = drawerMode === 'add' ? 'product-add-form' : 'product-edit-form';
+
+  const modalFooter = drawerMode === 'add' && createdResult ? (
+    <>
+      <Button variant="secondary" onClick={closeDrawer}>Done</Button>
+      <Button
+        icon={Plus}
+        onClick={() => {
+          setForm({ ...EMPTY_FORM, category_id: categoryOptions[0]?.id || '' });
+          setVariants([]);
+          setErrors({});
+          setCreatedResult(null);
+        }}
+      >
+        Add another product
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button variant="secondary" onClick={closeDrawer} disabled={submitting}>Cancel</Button>
+      <Button type="submit" form={formId} loading={submitting} icon={drawerMode === 'add' ? Plus : undefined}>
+        {drawerMode === 'add' ? (submitting ? 'Adding…' : 'Add product') : (submitting ? 'Saving…' : 'Save changes')}
+      </Button>
+    </>
+  );
+
   return (
     <div>
-      <TopBar title="Products & Stock" />
+      <PageHeader
+        title="Products"
+        subtitle="Catalogue, sizes and stock levels"
+        meta={!loading && total > 0 ? <Badge className="tabular-nums">{total}</Badge> : undefined}
+        actions={
+          <>
+            <IconButton icon={RefreshCw} label="Refresh" variant="secondary" onClick={() => loadProducts(search, page)} />
+            <Button icon={Plus} onClick={openAddDrawer}>Add product</Button>
+          </>
+        }
+      />
 
-      <div className="p-6">
-        <div ref={tableRef} className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-6">
-
-          <div className="flex items-center gap-3 mb-5 flex-wrap">
-            <div className="relative flex-1 min-w-48">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#798397]" />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Search name, SKU, barcode..."
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-              />
-            </div>
-
-            <button
+      <PageBody>
+        {/* ── Toolbar ─────────────────────────────────────────── */}
+        <Card padding="sm">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Search name, SKU, barcode…"
+              inputSize="sm"
+              wrapperClassName="flex-1 min-w-[min(100%,15rem)]"
+            />
+            <Select
+              compact
+              className="w-full sm:w-44"
+              value={filterCategory}
+              onChange={setFilterCategory}
+              placeholder="All categories"
+              searchPlaceholder="Search categories…"
+              options={[
+                { value: '', label: 'All categories' },
+                ...categoryOptions.map(c => ({ value: c.id, label: c.name })),
+              ]}
+            />
+            <Select
+              compact
+              className="w-full sm:w-40"
+              value={filterStock}
+              onChange={v => setFilterStock(v as typeof filterStock)}
+              searchable={false}
+              options={[
+                { value: '', label: 'Any stock' },
+                { value: 'in_stock', label: 'In stock' },
+                { value: 'low_stock', label: 'Low stock (1–5)' },
+                { value: 'out_of_stock', label: 'Out of stock' },
+              ]}
+            />
+            <Button
+              variant={showFilters || panelFilterCount ? 'soft' : 'secondary'}
+              size="sm"
+              icon={SlidersHorizontal}
+              className="h-9"
               onClick={() => setShowFilters(f => !f)}
-              className={`relative p-2.5 border rounded-lg transition-colors ${showFilters || activeFilterCount ? 'border-[#237a59] bg-[#237a59]/5 text-[#237a59]' : 'border-[#e5e9f0] text-[#798397] hover:bg-[#f5f7fb] hover:text-[#20283b]'}`}
-              title="Filters"
+              aria-expanded={showFilters}
             >
-              <Filter className="w-4 h-4" />
-              {activeFilterCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-[#237a59] text-white text-[9px] font-bold rounded-full flex items-center justify-center">{activeFilterCount}</span>
+              More filters
+              {panelFilterCount > 0 && (
+                <span className="ml-0.5 min-w-5 h-5 px-1 rounded-full bg-primary text-white text-[11px] font-semibold tabular-nums inline-flex items-center justify-center tf-fade-in">
+                  {panelFilterCount}
+                </span>
               )}
-            </button>
-
-            <button
-              onClick={() => loadProducts(search, page)}
-              className="p-2.5 border border-[#e5e9f0] rounded-lg hover:bg-[#f5f7fb] text-[#798397] hover:text-[#20283b] transition-colors"
-              title="Refresh"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={openAddDrawer}
-              className="flex items-center gap-2 px-4 py-2.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Add Product
-            </button>
+            </Button>
+            {activeFilterCount > 0 && (
+              <Button variant="ghost" size="sm" icon={X} className="h-9 tf-fade-in" onClick={clearFilters}>Clear</Button>
+            )}
           </div>
 
-          {/* Advanced Filters Panel */}
-          <div style={{ display: 'grid', gridTemplateRows: showFilters ? '1fr' : '0fr', opacity: showFilters ? 1 : 0, transition: 'grid-template-rows 300ms cubic-bezier(0.4,0,0.2,1), opacity 250ms ease' }}>
-            <div style={{ overflow: 'hidden', minHeight: 0 }}>
-              <div className="bg-[#f9fafb] rounded-xl border border-[#e5e9f0] p-4 mb-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-[#798397] uppercase tracking-wide">Advanced Filters</p>
-                  {activeFilterCount > 0 && (
-                    <button onClick={clearFilters} className="text-xs text-[#b32642] font-semibold hover:underline">Clear all</button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* Category */}
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#798397] uppercase tracking-wide mb-1.5 block">Category</label>
-                    <Select
-                      value={filterCategory}
-                      onChange={setFilterCategory}
-                      placeholder="All Categories"
-                      searchPlaceholder="Search categories..."
-                      options={[
-                        { value: '', label: 'All Categories' },
-                        ...categoryOptions.map(c => ({ value: c.id, label: c.name })),
-                      ]}
-                    />
-                  </div>
-
-                  {/* Size Multi-Select */}
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#798397] uppercase tracking-wide mb-1.5 block">Sizes</label>
+          {/* Extra filters — animated expand */}
+          <div
+            className={cn(
+              'grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.4,0,.2,1)]',
+              showFilters ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+            )}
+            inert={!showFilters}
+          >
+            <div className="overflow-hidden min-h-0">
+              <div className="pt-4 mt-4 border-t border-line-soft">
+                <FormGrid cols={3}>
+                  <Field label="Sizes">
                     <MultiSelect
                       values={filterSizes}
                       onChange={setFilterSizes}
                       options={sizeOptions.map(s => ({ value: s.id, label: s.name }))}
-                      placeholder="All Sizes"
-                      searchPlaceholder="Search sizes..."
+                      placeholder="All sizes"
+                      searchPlaceholder="Search sizes…"
                     />
-                  </div>
-
-                  {/* Price Range */}
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#798397] uppercase tracking-wide mb-1.5 block">Price Range</label>
+                  </Field>
+                  <Field label="Selling price">
                     <div className="flex items-center gap-2">
-                      <input
-                        type="number" min="0" step="1"
+                      <Input
+                        type="number" min="0" step="1" prefix="₹"
                         value={filterPriceMin}
                         onChange={e => setFilterPriceMin(cleanPrice(e.target.value))}
                         onKeyDown={onPriceKey}
                         placeholder="Min"
-                        className="w-full px-3 py-2 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
+                        wrapperClassName="flex-1"
+                        className="tabular-nums"
                       />
-                      <span className="text-[#b0bac9] text-xs">–</span>
-                      <input
-                        type="number" min="0" step="1"
+                      <span className="text-faint text-sm">–</span>
+                      <Input
+                        type="number" min="0" step="1" prefix="₹"
                         value={filterPriceMax}
                         onChange={e => setFilterPriceMax(cleanPrice(e.target.value))}
                         onKeyDown={onPriceKey}
                         placeholder="Max"
-                        className="w-full px-3 py-2 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
+                        wrapperClassName="flex-1"
+                        className="tabular-nums"
                       />
                     </div>
-                  </div>
-
-                  {/* Stock Status */}
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#798397] uppercase tracking-wide mb-1.5 block">Stock Status</label>
-                    <Select
-                      value={filterStock}
-                      onChange={v => setFilterStock(v as any)}
-                      searchPlaceholder="Search stock status..."
-                      options={[
-                        { value: '', label: 'All' },
-                        { value: 'in_stock', label: 'In Stock' },
-                        { value: 'low_stock', label: 'Low Stock (1-5)' },
-                        { value: 'out_of_stock', label: 'Out of Stock' },
-                      ]}
-                    />
-                  </div>
-
-                  {/* Status */}
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#798397] uppercase tracking-wide mb-1.5 block">Status</label>
+                  </Field>
+                  <Field label="Status">
                     <Select
                       value={filterStatus}
-                      onChange={v => setFilterStatus(v as any)}
-                      searchPlaceholder="Search status..."
+                      onChange={v => setFilterStatus(v as typeof filterStatus)}
+                      searchable={false}
                       options={[
                         { value: '', label: 'All' },
                         { value: 'active', label: 'Active' },
                         { value: 'inactive', label: 'Inactive' },
                       ]}
                     />
-                  </div>
-                </div>
+                  </Field>
+                </FormGrid>
               </div>
             </div>
           </div>
+        </Card>
 
-          {!loading && (
-            <div className="flex items-center justify-between gap-2 flex-wrap mb-4 text-xs text-[#798397]">
-              <p>
-                {filteredProducts.length} product{filteredProducts.length !== 1 ? 's' : ''} on this page
-                {activeFilterCount > 0 ? ` (filtered from ${total})` : ''} · <span className="font-semibold text-[#20283b] tabular-nums">{total}</span> total
-              </p>
-              <div className="flex items-center gap-2 min-w-40">
-                <label className="font-semibold uppercase tracking-wide whitespace-nowrap">Rows per page</label>
-                <div className="w-24">
+        {/* ── Product table ───────────────────────────────────── */}
+        <div ref={tableRef} className="scroll-mt-4">
+          <Card padding="none">
+            <CardHeader
+              bordered
+              title="All products"
+              description={loading ? 'Loading…' : (
+                <>
+                  <span className="tabular-nums">{filteredProducts.length}</span> on this page
+                  {activeFilterCount > 0 ? <> · filtered from <span className="tabular-nums">{total}</span></> : null}
+                  {' '}· <span className="tabular-nums font-medium text-ink-2">{total}</span> total
+                </>
+              )}
+              actions={
+                <div className="flex items-center gap-2 text-[13px] text-muted">
+                  <span className="whitespace-nowrap">Rows</span>
                   <Select
+                    compact
+                    className="w-20"
                     value={String(limit)}
                     onChange={v => changeLimit(Number(v))}
                     options={PAGE_SIZE_OPTIONS.map(n => ({ value: String(n), label: String(n) }))}
                     searchable={false}
                   />
                 </div>
-              </div>
-            </div>
-          )}
+              }
+            />
 
-          {loading ? (
-            <div className="space-y-2">
-              {[...Array(6)].map((_, i) => <div key={i} className="h-14 bg-[#f5f7fb] rounded animate-pulse" />)}
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="text-center py-16 text-[#798397]">
-              <Package className="w-12 h-12 mx-auto mb-3 opacity-20" />
-              <p className="text-sm font-medium">No products found</p>
-              <p className="text-xs mt-1 opacity-70">
-                {search ? 'Try a different search term' : 'Add your first product to get started'}
-              </p>
-              {!search && (
-                <button
-                  onClick={openAddDrawer}
-                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-[#237a59] text-white text-sm font-semibold rounded-lg hover:bg-[#1d6649] transition-colors"
-                >
-                  <Plus className="w-4 h-4" /> Add Product
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto -mx-1">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-[#f5f7fb] rounded-lg">
-                    <th className="w-8 px-2 py-2.5 rounded-l-lg" />
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Photo</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Product</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">SKU</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Category</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Sizes</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Total Stock</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Price</th>
-                    <th className="px-3 py-2.5 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">Active</th>
-                    <th className="px-3 py-2.5 text-right text-[11px] font-bold text-[#798397] uppercase tracking-wide rounded-r-lg">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f0f2f5]">
-                  {filteredProducts.map(p => {
+            {loading ? (
+              <div className="p-5"><SkeletonRows rows={6} rowClassName="h-14" /></div>
+            ) : filteredProducts.length === 0 ? (
+              <EmptyState
+                icon={Package}
+                title="No products found"
+                description={search ? 'Try a different search term' : (activeFilterCount ? 'No products match these filters' : 'Add your first product to get started')}
+                action={!search ? (
+                  activeFilterCount ? (
+                    <Button variant="secondary" icon={X} onClick={clearFilters}>Clear filters</Button>
+                  ) : (
+                    <Button icon={Plus} onClick={openAddDrawer}>Add product</Button>
+                  )
+                ) : undefined}
+              />
+            ) : (
+              <TableWrap flush>
+                <THead>
+                  <Th className="w-10 pr-0"><span className="sr-only">Expand</span></Th>
+                  <Th>Product</Th>
+                  <Th>SKU</Th>
+                  <Th>Sizes</Th>
+                  <Th align="center">Stock</Th>
+                  <Th align="right">Price</Th>
+                  <Th align="center">Active</Th>
+                  <Th align="right">Actions</Th>
+                </THead>
+                <TBody>
+                  {filteredProducts.map((p, idx) => {
                     const expanded = expandedIds.has(p.id);
                     const variantList = p.variants || [];
                     const totalStock = variantList.reduce((s, v) => s + v.stock, 0);
@@ -776,801 +947,560 @@ export default function ProductsPage() {
 
                     return (
                       <Fragment key={p.id}>
-                        {/* Parent product row */}
-                        <tr
-                          className={`hover:bg-[#f9fafb] transition-colors cursor-pointer ${!p.is_active ? 'bg-[#f9fafc]' : ''}`}
+                        {/* Product row */}
+                        <Tr
                           onClick={() => toggleExpand(p.id)}
+                          selected={expanded}
+                          aria-expanded={expanded}
+                          className={cn('tf-list-in', !p.is_active && 'bg-soft/60')}
+                          style={{ animationDelay: `${Math.min(idx, 12) * 25}ms` }}
                         >
-                          <td className="px-2 py-2.5">
-                            <ChevronDown className={`w-4 h-4 text-[#798397] transition-transform duration-200 ${expanded ? '' : '-rotate-90'}`} />
-                          </td>
-                          <td className="px-3 py-2.5">
-                            {p.photo_url ? (
-                              <img src={p.photo_url} alt={p.name} className={`w-10 h-10 rounded-lg object-cover border border-[#e5e9f0] ${!p.is_active ? 'opacity-40 grayscale' : ''}`} />
-                            ) : (
-                              <div className={`w-10 h-10 rounded-lg bg-[#f0f2f5] flex items-center justify-center ${!p.is_active ? 'opacity-40' : ''}`}>
-                                <ImageIcon className="w-4 h-4 text-[#c2cad6]" />
+                          <Td className="pr-0">
+                            <ChevronDown className={cn('w-4 h-4 text-faint transition-transform duration-200', !expanded && '-rotate-90')} />
+                          </Td>
+                          <Td>
+                            <div className="flex items-center gap-3 min-w-48 max-w-72">
+                              <Thumb src={p.photo_url} alt={p.name} dim={!p.is_active} />
+                              <div className="min-w-0">
+                                <p className={cn('font-semibold truncate', p.is_active ? 'text-ink' : 'text-faint')}>{p.name}</p>
+                                <p className="text-xs text-muted truncate mt-0.5">{categoryName}</p>
                               </div>
-                            )}
-                          </td>
-
-                          <td className="px-3 py-2.5 max-w-40">
-                            <p className={`font-semibold truncate ${p.is_active ? 'text-[#20283b]' : 'text-[#98a2b6]'}`}>{p.name}</p>
-                          </td>
-
-                          <td className="px-3 py-2.5">
-                            <span className={`font-mono text-xs font-semibold whitespace-nowrap ${p.is_active ? 'text-[#3479e6]' : 'text-[#b0bac9]'}`}>{p.sku}</span>
-                          </td>
-
-                          <td className="px-3 py-2.5">
-                            <span className={`text-xs ${p.is_active ? 'text-[#798397]' : 'text-[#b0bac9]'}`}>{categoryName}</span>
-                          </td>
-
-                          <td className="px-3 py-2.5">
-                            <div className="flex flex-wrap gap-1">
+                            </div>
+                          </Td>
+                          <Td>
+                            <span className={cn('font-mono text-xs whitespace-nowrap', p.is_active ? 'text-ink-2' : 'text-faint')}>{p.sku}</span>
+                          </Td>
+                          <Td>
+                            <div className="flex flex-wrap gap-1 max-w-48">
+                              {variantList.length === 0 && <span className="text-faint">—</span>}
                               {variantList.map(v => (
-                                <span key={v.id} className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#f0f4f8] text-[#20283b]">{v.size_info?.name || '—'}</span>
+                                <span key={v.id} className={cn('px-1.5 py-0.5 rounded-md text-[11px] font-medium', v.stock === 0 ? 'bg-danger-soft text-danger' : 'bg-subtle text-ink-2')}>
+                                  {v.size_info?.name || '—'}
+                                </span>
                               ))}
                             </div>
-                          </td>
-
-                          <td className="px-3 py-2.5">
-                            <StockPill stock={totalStock} />
-                          </td>
-
-                          <td className={`px-3 py-2.5 font-semibold whitespace-nowrap ${p.is_active ? 'text-[#20283b]' : 'text-[#98a2b6]'}`}>
+                          </Td>
+                          <Td align="center"><StockPill stock={totalStock} /></Td>
+                          <Td align="right" className={cn('font-semibold tabular-nums whitespace-nowrap', p.is_active ? 'text-ink' : 'text-faint')}>
                             {money(p.selling_price)}
-                          </td>
-
-                          <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
-                            <Switch
-                              on={p.is_active}
-                              busy={togglingId === p.id}
-                              onClick={() => handleToggleActive(p)}
-                              title={p.is_active ? 'Deactivate' : 'Activate'}
-                            />
-                          </td>
-
-                          <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
-                            <div className="flex items-center gap-1 justify-end">
-                              <a
-                                href={`/products/${p.id}`}
-                                className="p-1.5 rounded hover:bg-[#f0f4ff] text-[#5b6b82] transition-colors"
-                                title="View product"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </a>
-                              <button
-                                onClick={() => openEditDrawer(p)}
-                                className="p-1.5 rounded hover:bg-[#f0f4ff] text-[#3479e6] transition-colors"
-                                title="Edit product"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <a
-                                href={`/barcodes?product=${p.id}`}
-                                className="p-1.5 rounded hover:bg-[#eaf5ef] text-[#237a59] transition-colors"
-                                title="Print barcodes"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </a>
-                              <button
-                                onClick={() => handleDelete(p.id)}
-                                className="p-1.5 rounded hover:bg-[#fff0f1] text-[#b32642] transition-colors"
-                                title="Delete product"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                          </Td>
+                          <Td align="center" onClick={e => e.stopPropagation()}>
+                            <div className="inline-flex">
+                              <BusySwitch
+                                on={p.is_active}
+                                busy={togglingId === p.id}
+                                onClick={() => handleToggleActive(p)}
+                                title={p.is_active ? 'Deactivate' : 'Activate'}
+                              />
                             </div>
-                          </td>
-                        </tr>
+                          </Td>
+                          <Td align="right" onClick={e => e.stopPropagation()}>
+                            <div className="inline-flex items-center gap-0.5">
+                              <IconLink href={`/products/${p.id}`} label="View product" icon={Eye} />
+                              <IconButton icon={Pencil} label="Edit product" size="sm" className="w-8 h-8" onClick={() => openEditDrawer(p)} />
+                              <IconLink href={`/barcodes?product=${p.id}`} label="Print barcodes" icon={Printer} />
+                              <IconButton icon={Trash2} label="Delete product" variant="danger" size="sm" className="w-8 h-8" onClick={() => handleDelete(p.id)} />
+                            </div>
+                          </Td>
+                        </Tr>
 
-                        {/* Animated variant sub-rows */}
-                        <AnimatedCollapse open={expanded}>
-                          {variantList.map(v => {
-                            const vActive = p.is_active && v.is_active;
-                            const effectivePrice = v.selling_price ?? p.selling_price;
-                            const effectiveCost = v.purchase_price ?? p.purchase_price;
-                            const fRow: FlatRow = {
-                              product: p,
-                              variant: v,
-                              size_name: v.size_info?.name || '—',
-                              category_name: categoryName,
-                              effective_purchase_price: effectiveCost,
-                              effective_selling_price: effectivePrice,
-                            };
-                            return (
-                              <tr key={v.id} className={`bg-[#f8faf9] hover:bg-[#f0f5f2] transition-colors ${!vActive ? 'opacity-60' : ''}`}>
-                                <td className="px-2 py-2" style={{ width: 32 }}>
-                                  <div className="w-4 h-4 border-l-2 border-b-2 border-[#d0d8e4] rounded-bl ml-1" />
-                                </td>
-                                <td className="px-3 py-2">
-                                  {(v.photo_url || p.photo_url) ? (
-                                    <img src={v.photo_url || p.photo_url} alt="" className="w-8 h-8 rounded-md object-cover border border-[#e5e9f0]" />
-                                  ) : (
-                                    <div className="w-8 h-8 rounded-md bg-[#e8ecf1] flex items-center justify-center">
-                                      <ImageIcon className="w-3 h-3 text-[#c2cad6]" />
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2">
-                                  <p className="text-xs text-[#798397] font-mono tracking-wider">{v.barcode}</p>
-                                </td>
-                                <td className="px-3 py-2" />
-                                <td className="px-3 py-2" />
-                                <td className="px-3 py-2">
-                                  <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-[#237a59]/10 text-[#237a59]">{v.size_info?.name || '—'}</span>
-                                </td>
-                                <td className="px-3 py-2">
-                                  <StockPill stock={v.stock} />
-                                </td>
-                                <td className="px-3 py-2 font-semibold text-[#20283b] whitespace-nowrap text-xs">
-                                  {money(effectivePrice)}
-                                </td>
-                                <td className="px-3 py-2" colSpan={2}>
-                                  <div className="flex items-center gap-1">
+                        {/* Variant sub-rows (animated expand) */}
+                        {variantList.map(v => {
+                          const vActive = p.is_active && v.is_active;
+                          const effectivePrice = v.selling_price ?? p.selling_price;
+                          const effectiveCost = v.purchase_price ?? p.purchase_price;
+                          const fRow: FlatRow = {
+                            product: p,
+                            variant: v,
+                            size_name: v.size_info?.name || '—',
+                            category_name: categoryName,
+                            effective_purchase_price: effectiveCost,
+                            effective_selling_price: effectivePrice,
+                          };
+                          return (
+                            <tr
+                              key={v.id}
+                              inert={!expanded}
+                              aria-hidden={!expanded}
+                              className={cn('bg-soft transition-colors', expanded ? 'hover:bg-subtle/70' : 'border-transparent', !vActive && 'text-faint')}
+                            >
+                              <CollapseCell open={expanded} className="pr-0">
+                                <div className="w-3 h-4 ml-1.5 border-l-2 border-b-2 border-line-strong rounded-bl" />
+                              </CollapseCell>
+                              <CollapseCell open={expanded}>
+                                <div className={cn('flex items-center gap-2.5', !vActive && 'opacity-60')}>
+                                  <Thumb src={v.photo_url || p.photo_url} size="sm" />
+                                  <Badge tone="primary">{v.size_info?.name || '—'}</Badge>
+                                </div>
+                              </CollapseCell>
+                              <CollapseCell open={expanded} colSpan={2}>
+                                <span className={cn('inline-flex items-center gap-1.5 font-mono text-xs text-muted whitespace-nowrap', !vActive && 'opacity-60')}>
+                                  <ScanBarcode className="w-3.5 h-3.5 text-faint" />
+                                  {v.barcode}
+                                </span>
+                              </CollapseCell>
+                              <CollapseCell open={expanded} align="center">
+                                <StockPill stock={v.stock} />
+                              </CollapseCell>
+                              <CollapseCell open={expanded} align="right" className="font-medium text-ink tabular-nums whitespace-nowrap">
+                                {money(effectivePrice)}
+                              </CollapseCell>
+                              <CollapseCell open={expanded} align="center">
+                                <div className="inline-flex">
+                                  <BusySwitch
+                                    on={v.is_active}
+                                    busy={togglingVariantId === v.id}
+                                    onClick={() => handleToggleVariantActive(v, p)}
+                                    title={v.is_active ? 'Deactivate variant' : 'Activate variant'}
+                                  />
+                                </div>
+                              </CollapseCell>
+                              <CollapseCell open={expanded} align="right">
+                                <div className="inline-flex items-center gap-1">
+                                  <div className="inline-flex items-center rounded-lg border border-line bg-surface overflow-hidden">
                                     <button
+                                      type="button"
                                       onClick={() => handleReduceStock(fRow)}
                                       disabled={!vActive || v.stock === 0}
-                                      className="px-2 py-1 bg-[#b32642] text-white text-xs rounded hover:bg-[#9a1f37] transition-colors disabled:opacity-40"
                                       title="Reduce stock"
-                                    >−</button>
+                                      aria-label="Reduce stock"
+                                      className="w-7 h-7 flex items-center justify-center text-danger hover:bg-danger-soft disabled:opacity-40 disabled:pointer-events-none"
+                                    >
+                                      <Minus className="w-3.5 h-3.5" />
+                                    </button>
                                     <input
                                       type="number" min="1"
                                       value={stockInputs[v.id] || ''}
                                       onChange={e => setStockInputs(s => ({ ...s, [v.id]: e.target.value }))}
                                       placeholder="Qty"
-                                      className="w-16 px-2 py-1 text-xs rounded border border-[#e5e9f0] focus:outline-none focus:border-[#237a59]"
+                                      aria-label="Quantity"
                                       disabled={!vActive}
+                                      className="w-12 h-7 text-center text-xs tabular-nums text-ink bg-transparent border-x border-line focus:outline-none focus:bg-primary-soft placeholder:text-faint disabled:opacity-50"
                                     />
                                     <button
+                                      type="button"
                                       onClick={() => handleAddStock(fRow)}
                                       disabled={!vActive}
-                                      className="px-2 py-1 bg-[#237a59] text-white text-xs rounded hover:bg-[#1d6649] transition-colors disabled:opacity-40"
                                       title="Add stock"
-                                    >+</button>
-
-                                    <div className="w-px h-4 bg-[#e5e9f0] mx-1" />
-
-                                    <div onClick={e => e.stopPropagation()} className="flex items-center gap-1">
-                                      <Switch
-                                        on={v.is_active}
-                                        busy={togglingVariantId === v.id}
-                                        onClick={() => handleToggleVariantActive(v, p)}
-                                        title={v.is_active ? 'Deactivate variant' : 'Activate variant'}
-                                      />
-
-                                      <button
-                                        onClick={() => handleDeleteVariant(v.id, p.id)}
-                                        disabled={deletingVariantId === v.id}
-                                        className="p-1.5 rounded hover:bg-[#fff0f1] text-[#b32642] transition-colors disabled:opacity-40"
-                                        title="Remove variant (soft delete)"
-                                      >
-                                        {deletingVariantId === v.id
-                                          ? <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
-                                          : <Trash2 className="w-3.5 h-3.5" />}
-                                      </button>
-                                    </div>
+                                      aria-label="Add stock"
+                                      className="w-7 h-7 flex items-center justify-center text-primary hover:bg-primary-soft disabled:opacity-40 disabled:pointer-events-none"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
                                   </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </AnimatedCollapse>
+                                  <IconButton
+                                    icon={deletingVariantId === v.id ? Loader2Icon : Trash2}
+                                    label="Remove variant (soft delete)"
+                                    variant="danger"
+                                    size="sm"
+                                    className={cn('w-8 h-8', deletingVariantId === v.id && '[&>svg]:animate-spin')}
+                                    onClick={() => handleDeleteVariant(v.id, p.id)}
+                                    disabled={deletingVariantId === v.id}
+                                  />
+                                </div>
+                              </CollapseCell>
+                            </tr>
+                          );
+                        })}
                       </Fragment>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                </TBody>
+              </TableWrap>
+            )}
 
-          {!loading && total > 0 && (
-            <div className="mt-5 flex items-center justify-between flex-wrap gap-3 border-t border-[#e5e9f0] pt-4 text-sm">
-              <span className="text-[#798397]">
-                Showing <span className="font-bold text-[#20283b] tabular-nums">{Math.min((page - 1) * limit + 1, total)}–{Math.min(page * limit, total)}</span>
-                {' '}of <span className="font-bold text-[#20283b] tabular-nums">{total}</span>
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => goToPage(page - 1)}
-                  disabled={page <= 1}
-                  className="p-1.5 rounded border border-[#e5e9f0] hover:bg-[#f5f7fb] disabled:opacity-40 disabled:cursor-not-allowed text-[#798397]"
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                {(() => {
-                  // Compact windowed page list: 1 … (page-1) page (page+1) … totalPages
-                  const pages: (number | 'dots')[] = [];
-                  const push = (n: number | 'dots') => pages.push(n);
-                  const window = 1;
-                  const start = Math.max(2, page - window);
-                  const end = Math.min(totalPages - 1, page + window);
-                  push(1);
-                  if (start > 2) push('dots');
-                  for (let i = start; i <= end; i++) push(i);
-                  if (end < totalPages - 1) push('dots');
-                  if (totalPages > 1) push(totalPages);
-                  return pages.map((pg, i) =>
-                    pg === 'dots' ? (
-                      <span key={`d-${i}`} className="px-1 text-[#b0bac9] select-none">…</span>
-                    ) : (
-                      <button
-                        key={pg}
-                        onClick={() => goToPage(pg)}
-                        className={`w-8 h-8 rounded text-xs font-semibold transition-colors ${
-                          page === pg
-                            ? 'bg-[#237a59] text-white'
-                            : 'border border-[#e5e9f0] text-[#798397] hover:bg-[#f5f7fb]'
-                        }`}
-                      >
-                        {pg}
-                      </button>
-                    )
-                  );
-                })()}
-                <button
-                  onClick={() => goToPage(page + 1)}
-                  disabled={page >= totalPages}
-                  className="p-1.5 rounded border border-[#e5e9f0] hover:bg-[#f5f7fb] disabled:opacity-40 disabled:cursor-not-allowed text-[#798397]"
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+            {!loading && total > 0 && (
+              <div className="px-5 py-3.5 border-t border-line-soft flex items-center justify-between flex-wrap gap-3 text-[13px]">
+                <span className="text-muted">
+                  Showing <span className="font-semibold text-ink tabular-nums">{Math.min((page - 1) * limit + 1, total)}–{Math.min(page * limit, total)}</span>
+                  {' '}of <span className="font-semibold text-ink tabular-nums">{total}</span>
+                </span>
+                <Pagination page={page} totalPages={totalPages} onChange={goToPage} />
               </div>
-            </div>
-          )}
+            )}
+          </Card>
         </div>
-      </div>
+      </PageBody>
 
+      {/* ── Add / edit product ──────────────────────────────── */}
       <Modal
         open={drawerOpen}
         onClose={closeDrawer}
-        title={drawerMode === 'add' ? 'Add New Product' : `Edit — ${editingProduct?.name}`}
-        maxWidth="max-w-4xl"
+        title={drawerMode === 'add' ? (createdResult ? 'Product added' : 'Add product') : `Edit ${editingProduct?.name ?? 'product'}`}
+        description={drawerMode === 'add'
+          ? (createdResult ? 'Barcodes were generated for every size' : 'Barcodes are generated automatically for each size')
+          : 'Update details, prices, photos and sizes'}
+        icon={drawerMode === 'add' ? (createdResult ? CheckCircle2 : Package) : Pencil}
+        size="4xl"
         disableBackdropClose
+        footer={modalFooter}
       >
-              {drawerMode === 'add' && (
-                <>
-                  {createdResult && (
-                    <div className="rounded-xl border border-[#237a59]/30 overflow-hidden">
-                      <div className="bg-[#237a59] px-5 py-4 flex items-center gap-3">
-                        <CheckCircle2 className="w-5 h-5 text-white shrink-0" />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-white font-bold text-sm truncate">{createdResult.name}</p>
-                          <p className="text-white/70 text-xs font-mono mt-0.5">SKU: {createdResult.sku}</p>
-                        </div>
-                        <a
-                          href={`/barcodes?sku=${createdResult.sku}`}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-semibold rounded-lg transition-colors shrink-0"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Print All
-                        </a>
-                      </div>
+        {drawerMode === 'add' && createdResult && (
+          <div className="space-y-5 tf-pop-in">
+            <div className="flex items-center gap-3 p-4 rounded-xl bg-success-soft border border-success-line">
+              <span className="w-10 h-10 rounded-xl bg-surface text-success flex items-center justify-center shrink-0 shadow-card">
+                <CheckCircle2 className="w-5 h-5" />
+              </span>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-ink truncate">{createdResult.name}</p>
+                <p className="text-xs text-muted mt-0.5">SKU <span className="font-mono text-ink-2">{createdResult.sku}</span></p>
+              </div>
+              <ButtonLink href={`/barcodes?sku=${createdResult.sku}`} variant="secondary" size="sm" icon={Printer}>Print all</ButtonLink>
+            </div>
 
-                      <div className="p-4">
-                        <p className="text-xs font-bold text-[#798397] uppercase tracking-wide mb-3 flex items-center gap-1.5">
-                          <ScanBarcode className="w-3.5 h-3.5" />
-                          Barcodes per size
-                        </p>
-                        <div className="space-y-2">
-                          {createdResult.variants.map(cv => (
-                            <div key={cv.id} className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[#f5f7fb] border border-[#e5e9f0]">
-                              <div className="flex items-center gap-3">
-                                <span className="w-14 text-center px-2 py-0.5 rounded-md bg-[#237a59]/10 text-[#237a59] text-xs font-bold shrink-0">
-                                  {cv.size}
-                                </span>
-                                <span className="font-mono text-sm font-bold text-[#20283b] tracking-wider">{cv.barcode}</span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <StockPill stock={cv.stock} />
-                                <a
-                                  href={`/barcodes?product=${cv.id}`}
-                                  className="p-1.5 rounded hover:bg-[#eaf5ef] text-[#237a59] transition-colors"
-                                  title={`Print barcode for ${cv.size}`}
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </a>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+            <FormSection title="Barcodes per size">
+              <TableWrap>
+                <THead>
+                  <Th>Size</Th>
+                  <Th>Barcode</Th>
+                  <Th align="center">Stock</Th>
+                  <Th align="right"><span className="sr-only">Print</span></Th>
+                </THead>
+                <TBody>
+                  {createdResult.variants.map(cv => (
+                    <Tr key={cv.id}>
+                      <Td><Badge tone="primary">{cv.size}</Badge></Td>
+                      <Td><span className="font-mono text-[13px] text-ink tracking-wide">{cv.barcode}</span></Td>
+                      <Td align="center"><StockPill stock={cv.stock} /></Td>
+                      <Td align="right" className="py-1.5">
+                        <IconLink href={`/barcodes?product=${cv.id}`} label={`Print barcode for ${cv.size}`} icon={Printer} />
+                      </Td>
+                    </Tr>
+                  ))}
+                </TBody>
+              </TableWrap>
+            </FormSection>
+          </div>
+        )}
 
-                      <div className="px-4 pb-4">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForm({ ...EMPTY_FORM, category_id: categoryOptions[0]?.id || '' });
-                            setVariants([]);
-                            setErrors({});
-                            setCreatedResult(null);
-                          }}
-                          className="w-full py-2.5 border-2 border-dashed border-[#237a59]/30 hover:border-[#237a59] text-[#237a59] text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
-                        >
-                          <Plus className="w-4 h-4" />
-                          Add Another Product
-                        </button>
-                      </div>
-                    </div>
-                  )}
+        {drawerMode === 'add' && !createdResult && (
+          <form id="product-add-form" onSubmit={handleSubmit} className="space-y-7">
+            <FormSection title="Details">
+              <FormGrid cols={3}>
+                <Field label="Product name" required error={errors.name} className="sm:col-span-2 lg:col-span-3">
+                  <Input
+                    value={form.name}
+                    onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                    placeholder="e.g. Banarasi Silk Saree"
+                    invalid={!!errors.name}
+                  />
+                </Field>
+                <Field label="Category" required error={errors.category_id} className="sm:col-span-2 lg:col-span-1">
+                  <Select
+                    value={form.category_id}
+                    onChange={v => setForm(f => ({ ...f, category_id: v }))}
+                    placeholder="Select category"
+                    searchPlaceholder="Search categories…"
+                    options={categoryOptions.map(c => ({ value: c.id, label: c.name }))}
+                  />
+                </Field>
+                <Field label="Purchase price" required error={errors.purchase_price}>
+                  <Input
+                    type="number" min="0" step="0.01" prefix="₹"
+                    value={form.purchase_price}
+                    onKeyDown={onPriceKey}
+                    onChange={e => setForm(f => ({ ...f, purchase_price: cleanPrice(e.target.value) }))}
+                    placeholder="0.00"
+                    invalid={!!errors.purchase_price}
+                    className="tabular-nums"
+                  />
+                </Field>
+                <Field label="Selling price" required error={errors.selling_price}>
+                  <Input
+                    type="number" min="0" step="0.01" prefix="₹"
+                    value={form.selling_price}
+                    onKeyDown={onPriceKey}
+                    onChange={e => setForm(f => ({ ...f, selling_price: cleanPrice(e.target.value) }))}
+                    placeholder="0.00"
+                    invalid={!!errors.selling_price}
+                    className="tabular-nums"
+                  />
+                </Field>
+              </FormGrid>
+              <Field label="Notes">
+                <Textarea
+                  value={form.notes}
+                  onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                  placeholder="Optional notes…"
+                  rows={2}
+                />
+              </Field>
+            </FormSection>
 
-                  {!createdResult && (
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Product Name *</label>
-                        <input
-                          value={form.name}
-                          onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                          placeholder="e.g. Banarasi Silk Saree"
-                          className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder:text-[#c2cad6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
+            <FormSection title="Photos" description="The first photo is used as the main image">
+              <ImageUpload
+                label=""
+                value=""
+                existingUrls={form.photo_urls}
+                onRemoveExisting={url => setForm(f => ({
+                  ...f,
+                  photo_urls: f.photo_urls.filter(u => u !== url),
+                  photo_url: f.photo_url === url ? (f.photo_urls.filter(u => u !== url)[0] || '') : f.photo_url,
+                }))}
+                onChange={url => setForm(f => ({
+                  ...f,
+                  photo_url: f.photo_url || url,
+                  photo_urls: [...f.photo_urls, url],
+                }))}
+                multiple
+                onMultipleChange={urls => setForm(f => ({
+                  ...f,
+                  photo_url: f.photo_url || urls[0] || '',
+                  photo_urls: [...f.photo_urls, ...urls],
+                }))}
+                folder="products"
+              />
+            </FormSection>
+
+            <FormSection
+              title={
+                <span className="inline-flex items-center gap-2">
+                  Sizes &amp; opening stock <span className="text-danger">*</span>
+                  {variants.length > 0 && <Badge tone="primary" className="tabular-nums tf-fade-in">{variants.length} selected</Badge>}
+                </span>
+              }
+              description="Tap the sizes this product comes in"
+            >
+              <Field error={errors.variants}>
+                <div className="flex flex-wrap gap-2">
+                  {sizeOptions.map(s => (
+                    <Chip key={s.id} active={selectedSizeIds.includes(s.id)} onClick={() => toggleSize(s.id, s.name)}>
+                      {s.name}
+                    </Chip>
+                  ))}
+                </div>
+              </Field>
+
+              {variants.length > 0 && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {variants.map(v => (
+                    <div key={v.size_id} className="rounded-xl border border-line bg-surface p-4 shadow-card tf-pop-in">
+                      <div className="flex items-center gap-3">
+                        <Badge tone="primary" size="md" className="min-w-12 justify-center">{v.size_name}</Badge>
+                        <span className="flex items-center gap-1 text-xs text-faint">
+                          <ScanBarcode className="w-3.5 h-3.5" /> Barcode auto
+                        </span>
+                        <IconButton
+                          icon={X}
+                          label={`Remove ${v.size_name}`}
+                          variant="danger"
+                          size="sm"
+                          className="ml-auto"
+                          onClick={() => toggleSize(v.size_id, v.size_name)}
                         />
-                        {errors.name && <p className="text-xs text-[#b32642] mt-1">{errors.name}</p>}
                       </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Category *</label>
-                        <Select
-                          value={form.category_id}
-                          onChange={v => setForm(f => ({ ...f, category_id: v }))}
-                          placeholder="Select category"
-                          searchPlaceholder="Search categories..."
-                          options={categoryOptions.map(c => ({ value: c.id, label: c.name }))}
+                      <Field label="Opening quantity" className="mt-3 max-w-40">
+                        <Input
+                          inputSize="sm" type="number" min="0"
+                          value={v.qty}
+                          onChange={e => updateVariant(v.size_id, 'qty', e.target.value)}
+                          placeholder="0"
+                          className="tabular-nums"
                         />
-                        {errors.category_id && <p className="text-xs text-[#b32642] mt-1">{errors.category_id}</p>}
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Purchase Price (₹) *</label>
-                          <input
-                            type="number" min="0" step="0.01"
-                            value={form.purchase_price}
-                            onKeyDown={onPriceKey}
-                            onChange={e => setForm(f => ({ ...f, purchase_price: cleanPrice(e.target.value) }))}
-                            placeholder="0.00"
-                            className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-                          />
-                          {errors.purchase_price && <p className="text-xs text-[#b32642] mt-1">{errors.purchase_price}</p>}
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Selling Price (₹) *</label>
-                          <input
-                            type="number" min="0" step="0.01"
-                            value={form.selling_price}
-                            onKeyDown={onPriceKey}
-                            onChange={e => setForm(f => ({ ...f, selling_price: cleanPrice(e.target.value) }))}
-                            placeholder="0.00"
-                            className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-                          />
-                          {errors.selling_price && <p className="text-xs text-[#b32642] mt-1">{errors.selling_price}</p>}
-                        </div>
-                      </div>
-
-                      <ImageUpload
-                        label="Product Photos"
-                        value=""
-                        existingUrls={form.photo_urls}
-                        onRemoveExisting={url => setForm(f => ({
-                          ...f,
-                          photo_urls: f.photo_urls.filter(u => u !== url),
-                          photo_url: f.photo_url === url ? (f.photo_urls.filter(u => u !== url)[0] || '') : f.photo_url,
-                        }))}
-                        onChange={url => setForm(f => ({
-                          ...f,
-                          photo_url: f.photo_url || url,
-                          photo_urls: [...f.photo_urls, url],
-                        }))}
-                        multiple
-                        onMultipleChange={urls => setForm(f => ({
-                          ...f,
-                          photo_url: f.photo_url || urls[0] || '',
-                          photo_urls: [...f.photo_urls, ...urls],
-                        }))}
-                        folder="products"
+                      </Field>
+                      <VariantOverrides
+                        useSharedPrice={v.useSharedPrice}
+                        sellingPrice={v.selling_price}
+                        purchasePrice={v.purchase_price}
+                        mainSelling={form.selling_price}
+                        mainPurchase={form.purchase_price}
+                        onShared={val => updateVariant(v.size_id, 'useSharedPrice', val)}
+                        onSelling={val => updateVariant(v.size_id, 'selling_price', val)}
+                        onPurchase={val => updateVariant(v.size_id, 'purchase_price', val)}
+                        useMainPhoto={v.useMainPhoto}
+                        photoUrls={v.photo_urls}
+                        onMainPhoto={val => updateVariant(v.size_id, 'useMainPhoto', val)}
+                        onRemovePhoto={url => updateVariant(v.size_id, 'photo_urls', v.photo_urls.filter(u => u !== url))}
+                        onAddPhotos={urls => updateVariant(v.size_id, 'photo_urls', [...v.photo_urls, ...urls])}
                       />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </FormSection>
+          </form>
+        )}
 
-                      <div>
-                        <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Notes</label>
-                        <textarea
-                          value={form.notes}
-                          onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                          placeholder="Optional notes..."
-                          rows={2}
-                          className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder:text-[#c2cad6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] resize-none"
-                        />
-                      </div>
+        {drawerMode === 'edit' && editingProduct && (
+          <form id="product-edit-form" onSubmit={handleEditSubmit} className="space-y-7">
+            <FormSection title="Details">
+              <div className="flex items-center gap-2 text-[13px] text-muted">
+                SKU <span className="font-mono text-ink-2 bg-subtle px-2 py-0.5 rounded-md">{editingProduct.sku}</span>
+              </div>
+              <FormGrid cols={3}>
+                <Field label="Product name" required error={editErrors.name} className="sm:col-span-2 lg:col-span-3">
+                  <Input
+                    value={editForm.name}
+                    onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
+                    invalid={!!editErrors.name}
+                  />
+                </Field>
+                <Field label="Category" required error={editErrors.category_id} className="sm:col-span-2 lg:col-span-1">
+                  <Select
+                    value={editForm.category_id}
+                    onChange={v => setEditForm(f => ({ ...f, category_id: v }))}
+                    placeholder="Select category"
+                    searchPlaceholder="Search categories…"
+                    options={categoryOptions.map(c => ({ value: c.id, label: c.name }))}
+                  />
+                </Field>
+                <Field label="Purchase price" required error={editErrors.purchase_price}>
+                  <Input
+                    type="number" min="0" step="0.01" prefix="₹"
+                    value={editForm.purchase_price}
+                    onKeyDown={onPriceKey}
+                    onChange={e => setEditForm(f => ({ ...f, purchase_price: cleanPrice(e.target.value) }))}
+                    invalid={!!editErrors.purchase_price}
+                    className="tabular-nums"
+                  />
+                </Field>
+                <Field label="Selling price" required error={editErrors.selling_price}>
+                  <Input
+                    type="number" min="0" step="0.01" prefix="₹"
+                    value={editForm.selling_price}
+                    onKeyDown={onPriceKey}
+                    onChange={e => setEditForm(f => ({ ...f, selling_price: cleanPrice(e.target.value) }))}
+                    invalid={!!editErrors.selling_price}
+                    className="tabular-nums"
+                  />
+                </Field>
+              </FormGrid>
+              <Field label="Notes">
+                <Textarea
+                  value={editForm.notes}
+                  onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))}
+                  rows={2}
+                />
+              </Field>
+            </FormSection>
 
-                      <div>
-                        <div className="flex items-center justify-between mb-2">
-                          <label className="text-xs font-bold text-[#798397] uppercase tracking-wide">Sizes & Stock *</label>
-                          {variants.length > 0 && (
-                            <span className="text-xs text-[#237a59] font-semibold">{variants.length} size{variants.length > 1 ? 's' : ''} selected</span>
-                          )}
-                        </div>
+            <FormSection title="Photos" description="The first photo is used as the main image">
+              <ImageUpload
+                label=""
+                value=""
+                existingUrls={editForm.photo_urls}
+                onRemoveExisting={url => setEditForm(f => ({
+                  ...f,
+                  photo_urls: f.photo_urls.filter(u => u !== url),
+                  photo_url: f.photo_url === url ? (f.photo_urls.filter(u => u !== url)[0] || '') : f.photo_url,
+                }))}
+                onChange={url => setEditForm(f => ({
+                  ...f,
+                  photo_url: f.photo_url || url,
+                  photo_urls: [...f.photo_urls, url],
+                }))}
+                multiple
+                onMultipleChange={urls => setEditForm(f => ({
+                  ...f,
+                  photo_url: f.photo_url || urls[0] || '',
+                  photo_urls: [...f.photo_urls, ...urls],
+                }))}
+                folder="products"
+              />
+            </FormSection>
 
-                        <div className="flex flex-wrap gap-2 mb-3">
-                          {sizeOptions.map(s => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => toggleSize(s.id, s.name)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                                selectedSizeIds.includes(s.id)
-                                  ? 'bg-[#237a59] text-white border-[#237a59]'
-                                  : 'bg-white text-[#798397] border-[#e5e9f0] hover:border-[#237a59] hover:text-[#237a59]'
-                              }`}
-                            >
-                              {s.name}
-                            </button>
-                          ))}
-                        </div>
+            <FormSection
+              title={
+                <span className="inline-flex items-center gap-2">
+                  Sizes &amp; variants
+                  {editVariants.length > 0 && <Badge tone="primary" className="tabular-nums">{editVariants.length} size{editVariants.length > 1 ? 's' : ''}</Badge>}
+                </span>
+              }
+              description="Existing sizes are locked; tap another size to add it"
+            >
+              <div className="flex flex-wrap gap-2">
+                {sizeOptions.map(s => {
+                  const exists = editVariants.find(ev => ev.size_id === s.id);
+                  const isExisting = exists && !exists.isNew;
+                  return (
+                    <span key={s.id} title={isExisting ? `${s.name} already exists` : undefined}>
+                      <Chip
+                        active={!!exists}
+                        onClick={() => { if (!isExisting) toggleEditSize(s.id, s.name); }}
+                        className={isExisting ? 'cursor-default active:scale-100' : undefined}
+                      >
+                        {s.name}
+                      </Chip>
+                    </span>
+                  );
+                })}
+              </div>
 
-                        {errors.variants && <p className="text-xs text-[#b32642] mb-2">{errors.variants}</p>}
-
-                        {variants.length > 0 && (
-                          <div className="space-y-2">
-                            {variants.map(v => (
-                              <div key={v.size_id} className="border border-[#e5e9f0] rounded-lg p-3 bg-[#f9fafc]">
-                                <div className="flex items-center gap-3">
-                                  <span className="w-16 shrink-0 text-center px-2 py-1 rounded-md bg-[#237a59]/10 text-[#237a59] text-xs font-bold">{v.size_name}</span>
-
-                                  <div className="flex items-center gap-1.5 flex-1">
-                                    <span className="text-xs text-[#798397] whitespace-nowrap">Opening Qty</span>
-                                    <input
-                                      type="number" min="0"
-                                      value={v.qty}
-                                      onChange={e => updateVariant(v.size_id, 'qty', e.target.value)}
-                                      placeholder="0"
-                                      className="w-20 px-2 py-1.5 rounded-md border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] bg-white"
-                                    />
-                                  </div>
-
-                                  <span className="flex items-center gap-1 text-[11px] text-[#b0bac9] font-mono">
-                                    <ScanBarcode className="w-3 h-3" />
-                                    auto
-                                  </span>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleSize(v.size_id, v.size_name)}
-                                    className="p-1 rounded hover:bg-[#fff0f1] text-[#b32642] transition-colors"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-
-                                <div className="mt-2 flex items-center gap-3 pl-1">
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={v.useSharedPrice}
-                                      onChange={e => updateVariant(v.size_id, 'useSharedPrice', e.target.checked)}
-                                      className="w-3.5 h-3.5 accent-[#237a59] cursor-pointer"
-                                    />
-                                    <span className="text-xs text-[#798397]">Use main price</span>
-                                  </label>
-                                  {!v.useSharedPrice && (
-                                    <div className="flex items-center gap-1.5 flex-1">
-                                      <span className="text-xs text-[#798397] whitespace-nowrap">₹ Sell</span>
-                                      <input
-                                        type="number" min="0" step="0.01"
-                                        value={v.selling_price}
-                                        onKeyDown={onPriceKey}
-                                        onChange={e => updateVariant(v.size_id, 'selling_price', cleanPrice(e.target.value))}
-                                        placeholder={form.selling_price || '0.00'}
-                                        className="w-24 px-2 py-1.5 rounded-md border border-[#237a59]/40 text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] bg-white font-semibold"
-                                      />
-                                      <span className="text-xs text-[#798397] whitespace-nowrap">₹ Buy</span>
-                                      <input
-                                        type="number" min="0" step="0.01"
-                                        value={v.purchase_price}
-                                        onKeyDown={onPriceKey}
-                                        onChange={e => updateVariant(v.size_id, 'purchase_price', cleanPrice(e.target.value))}
-                                        placeholder={form.purchase_price || '0.00'}
-                                        className="w-24 px-2 py-1.5 rounded-md border border-[#237a59]/40 text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] bg-white font-semibold"
-                                      />
-                                    </div>
-                                  )}
-                                  {v.useSharedPrice && form.selling_price && (
-                                    <span className="text-xs font-semibold text-[#20283b]">₹ {form.selling_price}</span>
-                                  )}
-                                </div>
-
-                                <div className="mt-2 pl-1">
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={v.useMainPhoto}
-                                      onChange={e => updateVariant(v.size_id, 'useMainPhoto', e.target.checked)}
-                                      className="w-3.5 h-3.5 accent-[#237a59] cursor-pointer"
-                                    />
-                                    <span className="text-xs text-[#798397]">Use main photos</span>
-                                  </label>
-                                  {!v.useMainPhoto && (
-                                    <div className="mt-2">
-                                      <ImageUpload
-                                        label=""
-                                        multiple
-                                        existingUrls={v.photo_urls}
-                                        onRemoveExisting={url => updateVariant(v.size_id, 'photo_urls', v.photo_urls.filter(u => u !== url))}
-                                        onMultipleChange={urls => updateVariant(v.size_id, 'photo_urls', [...v.photo_urls, ...urls])}
-                                        folder="products/variants"
-                                      />
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+              {editVariants.length > 0 && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {editVariants.map(ev => (
+                    <div key={ev.size_id} className={cn('rounded-xl border bg-surface p-4 shadow-card tf-pop-in', ev.isNew ? 'border-primary-line' : 'border-line')}>
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <Badge tone="primary" size="md" className="min-w-12 justify-center">{ev.size_name}</Badge>
+                        {ev.isNew ? (
+                          <span className="flex items-center gap-1 text-xs text-faint">
+                            <ScanBarcode className="w-3.5 h-3.5" /> New · barcode auto
+                          </span>
+                        ) : (
+                          <>
+                            <span className="flex items-center gap-1 font-mono text-xs text-muted">
+                              <ScanBarcode className="w-3.5 h-3.5 text-faint" /> {ev.barcode}
+                            </span>
+                            <StockPill stock={ev.stock} />
+                          </>
+                        )}
+                        {ev.isNew && (
+                          <IconButton
+                            icon={X}
+                            label={`Remove ${ev.size_name}`}
+                            variant="danger"
+                            size="sm"
+                            className="ml-auto"
+                            onClick={() => toggleEditSize(ev.size_id, ev.size_name)}
+                          />
                         )}
                       </div>
-
-                      <button
-                        type="submit"
-                        disabled={submitting}
-                        className="w-full py-3 bg-[#237a59] hover:bg-[#1d6649] text-white font-semibold rounded-lg text-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
-                      >
-                        {submitting
-                          ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Adding...</>
-                          : <><Plus className="w-4 h-4" /> Add Product</>
-                        }
-                      </button>
-                    </form>
-                  )}
-                </>
-              )}
-
-              {drawerMode === 'edit' && editingProduct && (
-                <form onSubmit={handleEditSubmit} className="space-y-4">
-                  <div className="p-3 rounded-lg bg-[#f5f7fb] border border-[#e5e9f0]">
-                    <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide mb-0.5">SKU</p>
-                    <p className="font-mono text-xs font-semibold text-[#3479e6]">{editingProduct.sku}</p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Product Name *</label>
-                    <input
-                      value={editForm.name}
-                      onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
-                      className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-                    />
-                    {editErrors.name && <p className="text-xs text-[#b32642] mt-1">{editErrors.name}</p>}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Category *</label>
-                    <Select
-                      value={editForm.category_id}
-                      onChange={v => setEditForm(f => ({ ...f, category_id: v }))}
-                      placeholder="Select category"
-                      searchPlaceholder="Search categories..."
-                      options={categoryOptions.map(c => ({ value: c.id, label: c.name }))}
-                    />
-                    {editErrors.category_id && <p className="text-xs text-[#b32642] mt-1">{editErrors.category_id}</p>}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Purchase Price (₹) *</label>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={editForm.purchase_price}
-                        onKeyDown={onPriceKey}
-                        onChange={e => setEditForm(f => ({ ...f, purchase_price: cleanPrice(e.target.value) }))}
-                        className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-                      />
-                      {editErrors.purchase_price && <p className="text-xs text-[#b32642] mt-1">{editErrors.purchase_price}</p>}
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Selling Price (₹) *</label>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={editForm.selling_price}
-                        onKeyDown={onPriceKey}
-                        onChange={e => setEditForm(f => ({ ...f, selling_price: cleanPrice(e.target.value) }))}
-                        className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-                      />
-                      {editErrors.selling_price && <p className="text-xs text-[#b32642] mt-1">{editErrors.selling_price}</p>}
-                    </div>
-                  </div>
-
-                  <ImageUpload
-                    label="Product Photos"
-                    value=""
-                    existingUrls={editForm.photo_urls}
-                    onRemoveExisting={url => setEditForm(f => ({
-                      ...f,
-                      photo_urls: f.photo_urls.filter(u => u !== url),
-                      photo_url: f.photo_url === url ? (f.photo_urls.filter(u => u !== url)[0] || '') : f.photo_url,
-                    }))}
-                    onChange={url => setEditForm(f => ({
-                      ...f,
-                      photo_url: f.photo_url || url,
-                      photo_urls: [...f.photo_urls, url],
-                    }))}
-                    multiple
-                    onMultipleChange={urls => setEditForm(f => ({
-                      ...f,
-                      photo_url: f.photo_url || urls[0] || '',
-                      photo_urls: [...f.photo_urls, ...urls],
-                    }))}
-                    folder="products"
-                  />
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Notes</label>
-                    <textarea
-                      value={editForm.notes}
-                      onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))}
-                      rows={2}
-                      className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder:text-[#c2cad6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] resize-none"
-                    />
-                  </div>
-
-                  {/* Variants editing */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs font-bold text-[#798397] uppercase tracking-wide">Sizes & Variants</label>
-                      {editVariants.length > 0 && (
-                        <span className="text-xs text-[#237a59] font-semibold">{editVariants.length} size{editVariants.length > 1 ? 's' : ''}</span>
+                      {ev.isNew && (
+                        <Field label="Opening quantity" className="mt-3 max-w-40">
+                          <Input
+                            inputSize="sm" type="number" min="0"
+                            value={ev.stock || ''}
+                            onChange={e => updateEditVariant(ev.size_id, 'stock', Number(e.target.value) || 0)}
+                            placeholder="0"
+                            className="tabular-nums"
+                          />
+                        </Field>
                       )}
+                      <VariantOverrides
+                        useSharedPrice={ev.useSharedPrice}
+                        sellingPrice={ev.selling_price}
+                        purchasePrice={ev.purchase_price}
+                        mainSelling={editForm.selling_price}
+                        mainPurchase={editForm.purchase_price}
+                        onShared={val => updateEditVariant(ev.size_id, 'useSharedPrice', val)}
+                        onSelling={val => updateEditVariant(ev.size_id, 'selling_price', val)}
+                        onPurchase={val => updateEditVariant(ev.size_id, 'purchase_price', val)}
+                        useMainPhoto={ev.useMainPhoto}
+                        photoUrls={ev.photo_urls}
+                        onMainPhoto={val => updateEditVariant(ev.size_id, 'useMainPhoto', val)}
+                        onRemovePhoto={url => updateEditVariant(ev.size_id, 'photo_urls', ev.photo_urls.filter(u => u !== url))}
+                        onAddPhotos={urls => updateEditVariant(ev.size_id, 'photo_urls', [...ev.photo_urls, ...urls])}
+                      />
                     </div>
-
-                    {/* Add new sizes */}
-                    <div className="flex flex-wrap gap-2 mb-3">
-                      {sizeOptions.map(s => {
-                        const exists = editVariants.find(ev => ev.size_id === s.id);
-                        const isExisting = exists && !exists.isNew;
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => !isExisting && toggleEditSize(s.id, s.name)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                              exists
-                                ? 'bg-[#237a59] text-white border-[#237a59]'
-                                : 'bg-white text-[#798397] border-[#e5e9f0] hover:border-[#237a59] hover:text-[#237a59]'
-                            } ${isExisting ? 'cursor-default' : ''}`}
-                            title={isExisting ? `${s.name} already exists` : undefined}
-                          >
-                            {s.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {editVariants.length > 0 && (
-                      <div className="space-y-2">
-                        {editVariants.map(ev => (
-                          <div key={ev.size_id} className="border border-[#e5e9f0] rounded-lg p-3 bg-[#f9fafc]">
-                            <div className="flex items-center gap-3">
-                              <span className="w-16 shrink-0 text-center px-2 py-1 rounded-md bg-[#237a59]/10 text-[#237a59] text-xs font-bold">{ev.size_name}</span>
-
-                              {ev.isNew ? (
-                                <div className="flex items-center gap-1.5 flex-1">
-                                  <span className="text-xs text-[#798397] whitespace-nowrap">Opening Qty</span>
-                                  <input
-                                    type="number" min="0"
-                                    value={ev.stock || ''}
-                                    onChange={e => updateEditVariant(ev.size_id, 'stock', Number(e.target.value) || 0)}
-                                    placeholder="0"
-                                    className="w-20 px-2 py-1.5 rounded-md border border-[#e5e9f0] text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] bg-white"
-                                  />
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-2 flex-1">
-                                  <span className="font-mono text-xs text-[#798397]">{ev.barcode}</span>
-                                  <StockPill stock={ev.stock} />
-                                </div>
-                              )}
-
-                              <span className="flex items-center gap-1 text-[11px] text-[#b0bac9] font-mono">
-                                <ScanBarcode className="w-3 h-3" />
-                                {ev.isNew ? 'auto' : ''}
-                              </span>
-
-                              {ev.isNew && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleEditSize(ev.size_id, ev.size_name)}
-                                  className="p-1 rounded hover:bg-[#fff0f1] text-[#b32642] transition-colors"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="mt-2 flex items-center gap-3 pl-1">
-                              <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={ev.useSharedPrice}
-                                  onChange={e => updateEditVariant(ev.size_id, 'useSharedPrice', e.target.checked)}
-                                  className="w-3.5 h-3.5 accent-[#237a59] cursor-pointer"
-                                />
-                                <span className="text-xs text-[#798397]">Use main price</span>
-                              </label>
-                              {!ev.useSharedPrice && (
-                                <div className="flex items-center gap-1.5 flex-1">
-                                  <span className="text-xs text-[#798397] whitespace-nowrap">₹ Sell</span>
-                                  <input
-                                    type="number" min="0" step="0.01"
-                                    value={ev.selling_price}
-                                    onKeyDown={onPriceKey}
-                                    onChange={e => updateEditVariant(ev.size_id, 'selling_price', cleanPrice(e.target.value))}
-                                    placeholder={editForm.selling_price || '0.00'}
-                                    className="w-24 px-2 py-1.5 rounded-md border border-[#237a59]/40 text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] bg-white font-semibold"
-                                  />
-                                  <span className="text-xs text-[#798397] whitespace-nowrap">₹ Buy</span>
-                                  <input
-                                    type="number" min="0" step="0.01"
-                                    value={ev.purchase_price}
-                                    onKeyDown={onPriceKey}
-                                    onChange={e => updateEditVariant(ev.size_id, 'purchase_price', cleanPrice(e.target.value))}
-                                    placeholder={editForm.purchase_price || '0.00'}
-                                    className="w-24 px-2 py-1.5 rounded-md border border-[#237a59]/40 text-sm text-[#20283b] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] bg-white font-semibold"
-                                  />
-                                </div>
-                              )}
-                              {ev.useSharedPrice && editForm.selling_price && (
-                                <span className="text-xs font-semibold text-[#20283b]">₹ {editForm.selling_price}</span>
-                              )}
-                            </div>
-
-                            <div className="mt-2 pl-1">
-                              <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={ev.useMainPhoto}
-                                  onChange={e => updateEditVariant(ev.size_id, 'useMainPhoto', e.target.checked)}
-                                  className="w-3.5 h-3.5 accent-[#237a59] cursor-pointer"
-                                />
-                                <span className="text-xs text-[#798397]">Use main photos</span>
-                              </label>
-                              {!ev.useMainPhoto && (
-                                <div className="mt-2">
-                                  <ImageUpload
-                                    label=""
-                                    multiple
-                                    existingUrls={ev.photo_urls}
-                                    onRemoveExisting={url => updateEditVariant(ev.size_id, 'photo_urls', ev.photo_urls.filter(u => u !== url))}
-                                    onMultipleChange={urls => updateEditVariant(ev.size_id, 'photo_urls', [...ev.photo_urls, ...urls])}
-                                    folder="products/variants"
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={closeDrawer}
-                      className="flex-1 py-2.5 border border-[#e5e9f0] text-[#798397] font-semibold rounded-lg text-sm hover:bg-[#f5f7fb] transition-colors"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="flex-1 py-2.5 bg-[#237a59] hover:bg-[#1d6649] text-white font-semibold rounded-lg text-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
-                    >
-                      {submitting
-                        ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Saving...</>
-                        : 'Save Changes'
-                      }
-                    </button>
-                  </div>
-                </form>
+                  ))}
+                </div>
               )}
+            </FormSection>
+          </form>
+        )}
       </Modal>
+
+      {/* ── Delete confirmations ────────────────────────────── */}
+      <ConfirmDialog
+        open={!!confirmTarget}
+        onClose={() => setConfirmTarget(null)}
+        onConfirm={runConfirmedDelete}
+        title={confirmTarget?.kind === 'variant' ? 'Remove this variant?' : 'Delete this product?'}
+        message={confirmTarget?.kind === 'variant'
+          ? 'It will be hidden from all lists.'
+          : 'The product and all its size variants will be deleted.'}
+        confirmLabel={confirmTarget?.kind === 'variant' ? 'Remove variant' : 'Delete product'}
+      />
     </div>
   );
 }

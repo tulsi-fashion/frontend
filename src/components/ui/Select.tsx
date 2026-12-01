@@ -18,6 +18,7 @@ interface SelectProps {
   disabled?: boolean;
   className?: string; // applied to the trigger wrapper
   searchable?: boolean; // default true
+  compact?: boolean; // 36px trigger for toolbars
 }
 
 const EXIT_MS = 160;
@@ -26,7 +27,7 @@ const MAX_H = 280;
 /** Custom dropdown with search, keyboard support and animated open/close. Rendered in a portal so modals never clip it. */
 export default function Select({
   value, onChange, options, placeholder = 'Select...', searchPlaceholder = 'Search...',
-  disabled, className = '', searchable = true,
+  disabled, className = '', searchable = true, compact,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -121,12 +122,12 @@ export default function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? hide() : show())}
-        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border bg-white text-sm text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] disabled:opacity-60 disabled:cursor-not-allowed ${
-          open ? 'border-[#237a59] ring-2 ring-[#237a59]/25' : 'border-[#e5e9f0] hover:border-[#c9d1de]'
+        className={`w-full flex items-center justify-between gap-2 ${compact ? "min-h-9 py-1.5" : "min-h-10 py-2"} px-3 rounded-lg border bg-surface text-sm text-left focus:outline-none focus:ring-[3px] focus:ring-primary/15 focus:border-primary disabled:bg-subtle disabled:text-muted disabled:cursor-not-allowed ${
+          open ? 'border-primary ring-[3px] ring-primary/15' : 'border-line hover:border-line-strong'
         }`}
       >
-        <span className={`truncate ${selected ? 'text-[#20283b]' : 'text-[#98a2b6]'}`}>{selected ? selected.label : placeholder}</span>
-        <ChevronDown className={`w-4 h-4 flex-shrink-0 text-[#798397] transition-transform duration-300 ${open ? 'rotate-180 text-[#237a59]' : ''}`} />
+        <span className={`truncate ${selected ? 'text-ink' : 'text-faint'}`}>{selected ? selected.label : placeholder}</span>
+        <ChevronDown className={`w-4 h-4 flex-shrink-0 text-muted transition-transform duration-300 ${open ? 'rotate-180 text-primary' : ''}`} />
       </button>
 
       {mounted && createPortal(
@@ -137,25 +138,25 @@ export default function Select({
             position: 'fixed', left: pos.left, width: pos.width, zIndex: 100,
             ...(pos.up ? { bottom: window.innerHeight - pos.top + 6 } : { top: pos.top + 6 }),
           }}
-          className={`rounded-xl bg-white border border-[#e5e9f0] shadow-xl shadow-black/10 overflow-hidden ${
+          className={`rounded-xl bg-surface border border-line shadow-pop overflow-hidden ${
             open ? (pos.up ? 'tf-drop-up-in' : 'tf-drop-in') : (pos.up ? 'tf-drop-up-out' : 'tf-drop-out')
           }`}
         >
           {searchable && (
-            <div className="relative p-2 border-b border-[#eef1f6]">
-              <Search className="w-4 h-4 text-[#98a2b6] absolute left-5 top-1/2 -translate-y-1/2" />
+            <div className="relative p-2 border-b border-line-soft">
+              <Search className="w-4 h-4 text-faint absolute left-5 top-1/2 -translate-y-1/2" />
               <input
                 ref={searchRef}
                 value={query}
                 onChange={e => { setQuery(e.target.value); setActive(0); }}
                 placeholder={searchPlaceholder}
-                className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#f5f7fb] text-sm text-[#20283b] placeholder:text-[#98a2b6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/20"
+                className="w-full pl-9 pr-3 py-2 rounded-lg bg-subtle text-sm text-ink placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
             </div>
           )}
           <div ref={listRef} role="listbox" style={{ maxHeight: MAX_H }} className="overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
-              <div className="flex flex-col items-center gap-1.5 py-6 text-[#98a2b6]">
+              <div className="flex flex-col items-center gap-1.5 py-6 text-faint">
                 <SearchX className="w-5 h-5" />
                 <span className="text-xs font-medium">No results</span>
               </div>
@@ -171,13 +172,13 @@ export default function Select({
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(o)}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-sm text-left transition-colors duration-150 ${
-                    i === active ? 'bg-[#eef6f2]' : ''
-                  } ${isSel ? 'text-[#237a59] font-semibold' : 'text-[#20283b]'}`}
+                    i === active ? 'bg-subtle' : ''
+                  } ${isSel ? 'text-primary font-semibold' : 'text-ink'}`}
                 >
                   <span className="truncate">{o.label}</span>
                   <span className="flex items-center gap-2 flex-shrink-0">
-                    {o.hint && <span className="text-xs text-[#98a2b6]">{o.hint}</span>}
-                    {isSel && <Check className="w-4 h-4 text-[#237a59]" />}
+                    {o.hint && <span className="text-xs text-faint">{o.hint}</span>}
+                    {isSel && <Check className="w-4 h-4 text-primary" />}
                   </span>
                 </button>
               );

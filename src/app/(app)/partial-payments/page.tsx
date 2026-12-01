@@ -1,13 +1,32 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
-import { Search, RefreshCw, MessageCircle, ChevronDown, ChevronLeft, ChevronRight, Phone, FileText, Clock } from 'lucide-react';
+import {
+  RefreshCw, MessageCircle, ChevronDown, ChevronLeft, ChevronRight, Phone, FileText, Clock, AlertCircle, Wallet, Users, IndianRupee, ReceiptText,
+} from 'lucide-react';
 import { api } from '../../../lib/api';
-import { money, formatDate, today } from '../../../lib/utils';
-import { showToast } from '../../../components/ui/Toast';
-import Modal from '../../../components/ui/Modal';
-import TopBar from '../../../components/layout/TopBar';
-import DatePicker from '../../../components/ui/DatePicker';
-import Select from '../../../components/ui/Select';
+import { money, formatDate, today, cn } from '../../../lib/utils';
+import {
+  PageHeader, PageBody, Card, Button, IconButton, Input, SearchInput, Field, FormGrid, StatCard, Badge,
+  Segmented, EmptyState, Skeleton, Modal, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../components/ui';
+
+function initials(name: string) {
+  const parts = (name || '?').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+/** Thin paid-vs-total progress bar. */
+function PaidBar({ paid, total }: { paid: number; total: number }) {
+  const pct = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0;
+  return (
+    <div className="h-1.5 w-full rounded-full bg-subtle overflow-hidden">
+      <div
+        className={cn('h-full rounded-full transition-[width] duration-500 ease-out', pct >= 100 ? 'bg-success' : 'bg-warning')}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
 
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
 
@@ -190,380 +209,399 @@ Kindly settle at your earliest convenience. Thank You!`;
   const safePage = Math.min(page, totalPages);
   const pagedGroups = filteredGroups;
 
+
+  // keep the settle dialog's content on screen while its close animation plays
+  const [lastSettle, setLastSettle] = useState<{ bill: Bill; customer: CustomerGroup } | null>(null);
+  if (settling && settleCustomer && (lastSettle?.bill !== settling || lastSettle?.customer !== settleCustomer)) {
+    setLastSettle({ bill: settling, customer: settleCustomer });
+  }
+  const settleShown = settling && settleCustomer ? { bill: settling, customer: settleCustomer } : lastSettle;
+  const closeSettle = () => { setSettling(null); setSettleCustomer(null); };
+
+  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1)
+    .filter(n => n === 1 || n === totalPages || Math.abs(n - safePage) <= 1)
+    .reduce<(number | 'dots')[]>((acc, n, i, arr) => {
+      if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('dots');
+      acc.push(n);
+      return acc;
+    }, []);
+
   return (
     <div>
-      <TopBar title="Dues & Payments" />
+      <PageHeader
+        title="Dues & payments"
+        subtitle="Customers with pending balances and their payment history"
+        actions={<Button variant="secondary" icon={RefreshCw} onClick={load}>Refresh</Button>}
+      />
 
-      <div className="p-6 space-y-5">
-        {/* Summary cards */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="bg-[#fff0f1] border border-[#f5c2c7] rounded-xl px-4 py-3">
-            <p className="text-[10px] font-bold text-[#b32642] uppercase tracking-wide">Open Dues</p>
-            <p className="text-2xl font-black text-[#b32642] mt-1 tabular-nums">{money(totalOpenDue)}</p>
-            <p className="text-[11px] text-[#b32642]/80 font-semibold mt-0.5">{openBillsCount} bill{openBillsCount !== 1 ? 's' : ''}</p>
-          </div>
-          <div className="bg-[#eaf5ef] border border-[#c3e6cf] rounded-xl px-4 py-3">
-            <p className="text-[10px] font-bold text-[#16804a] uppercase tracking-wide">Total Paid (history)</p>
-            <p className="text-2xl font-black text-[#16804a] mt-1 tabular-nums">{money(totalEverPaid)}</p>
-            <p className="text-[11px] text-[#16804a]/80 font-semibold mt-0.5">{settledBillsCount} settled bill{settledBillsCount !== 1 ? 's' : ''}</p>
-          </div>
-          <div className="bg-white border border-[#e5e9f0] rounded-xl px-4 py-3">
-            <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Customers With History</p>
-            <p className="text-2xl font-black text-[#20283b] mt-1 tabular-nums">{customersTotal}</p>
-            <p className="text-[11px] text-[#798397] font-semibold mt-0.5">{totalBills} bill{totalBills !== 1 ? 's' : ''} total</p>
-          </div>
+      <PageBody>
+        {/* Summary */}
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
+          <StatCard
+            label="Open dues"
+            value={money(totalOpenDue)}
+            icon={AlertCircle}
+            tone="danger"
+            footer={`${openBillsCount} open bill${openBillsCount !== 1 ? 's' : ''}`}
+            loading={loading && groups.length === 0}
+          />
+          <StatCard
+            label="Total paid (history)"
+            value={money(totalEverPaid)}
+            icon={Wallet}
+            tone="success"
+            footer={`${settledBillsCount} settled bill${settledBillsCount !== 1 ? 's' : ''}`}
+            loading={loading && groups.length === 0}
+          />
+          <StatCard
+            label="Customers with history"
+            value={customersTotal}
+            icon={Users}
+            tone="neutral"
+            footer={`${totalBills} bill${totalBills !== 1 ? 's' : ''} total`}
+            loading={loading && groups.length === 0}
+          />
         </div>
 
-        {/* Filters */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-50">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#798397]" />
-            <input
+        <Card padding="none">
+          {/* Toolbar */}
+          <div className="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-4 border-b border-line-soft">
+            <SearchInput
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={setSearch}
               placeholder="Search customer, phone or invoice…"
-              className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#e5e9f0] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
+              wrapperClassName="flex-1 min-w-[200px]"
+            />
+            <Segmented
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'open', label: 'Open' },
+                { value: 'settled', label: 'Settled' },
+              ]}
             />
           </div>
-          <div className="flex gap-1 bg-white border border-[#e5e9f0] rounded-lg p-1">
-            {(['all', 'open', 'settled'] as const).map(s => (
-              <button
-                key={s}
-                onClick={() => setStatusFilter(s)}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium capitalize transition-colors ${
-                  statusFilter === s ? 'bg-[#237a59] text-white shadow-sm' : 'text-[#798397] hover:text-[#20283b]'
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          <button onClick={load} className="p-2.5 border border-[#e5e9f0] rounded-lg hover:bg-[#f5f7fb] text-[#798397] bg-white transition-colors">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
 
-        {/* Customer groups */}
-        {loading ? (
-          <div className="space-y-2">
-            {[...Array(4)].map((_, i) => <div key={i} className="h-20 bg-[#f5f7fb] rounded-xl animate-pulse" />)}
-          </div>
-        ) : filteredGroups.length === 0 ? (
-          <div className="py-20 text-center text-[#798397] bg-white rounded-xl border border-[#e5e9f0]">
-            <p className="text-sm">No {statusFilter !== 'all' ? statusFilter + ' ' : ''}dues found.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {pagedGroups.map(g => {
-              const k = keyOf(g);
-              const isOpen = expanded.has(k);
-              const openDue = g.bills.filter(b => b.status === 'open').reduce((s, b) => s + b.amount_due, 0);
-              const paidInView = g.bills.reduce((s, b) => s + b.amount_paid, 0);
-              return (
-                <div key={k} className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm overflow-hidden transition-all">
-                  <button
-                    onClick={() => toggleGroup(g)}
-                    className="w-full flex items-center gap-4 px-5 py-4 hover:bg-[#f9fafb] transition-colors text-left"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="text-base font-bold text-[#20283b] truncate">{g.customer_name || 'Walk-in'}</p>
-                        {g.open_bills > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#fff0f1] text-[#b32642] text-[10px] font-bold uppercase tracking-wide">
-                            {g.open_bills} open
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 mt-0.5 text-xs text-[#798397]">
-                        {g.customer_phone && <span className="flex items-center gap-1"><Phone className="w-3 h-3" />+91 {g.customer_phone}</span>}
-                        <span>{g.bills_count} bill{g.bills_count !== 1 ? 's' : ''}</span>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      {openDue > 0 ? (
-                        <>
-                          <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Open Due</p>
-                          <p className="text-xl font-black tabular-nums text-[#b32642]">{money(openDue)}</p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Total Paid</p>
-                          <p className="text-xl font-black tabular-nums text-[#16804a]">{money(paidInView)}</p>
-                          <p className="text-[10px] font-semibold text-[#16804a]/70">All settled</p>
-                        </>
-                      )}
-                    </div>
-                    <ChevronDown className={`w-5 h-5 text-[#798397] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
-                  </button>
-
-                  <div
-                    className={`grid transition-all duration-200 ease-out ${isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
-                  >
-                    <div className="overflow-hidden">
-                      <div className="border-t border-[#eef1f6] px-5 pt-4 pb-5 space-y-3 bg-[#fafbfd]">
-                        {g.customer_phone && (
-                          <div className="flex justify-end">
-                            <button
-                              onClick={() => sendWhatsApp(g)}
-                              disabled={openDue <= 0}
-                              className="flex items-center gap-1.5 text-xs font-semibold text-[#25d366] hover:underline disabled:text-[#798397] disabled:no-underline disabled:cursor-not-allowed disabled:opacity-60"
-                              title={openDue <= 0 ? 'No open dues to remind about' : 'Send WhatsApp reminder'}
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp reminder for all dues
-                            </button>
-                          </div>
-                        )}
-
-                        {g.bills.map(bill => (
-                          <div key={bill.id} className="bg-white border border-[#e5e9f0] rounded-xl p-4 space-y-3">
-                            <div className="flex items-start justify-between gap-3 flex-wrap">
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <FileText className="w-4 h-4 text-[#3479e6]" />
-                                  <span className="font-mono text-sm font-bold text-[#3479e6]">{bill.invoice_no}</span>
-                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide ${bill.status === 'settled' ? 'bg-[#e6f5eb] text-[#16804a]' : 'bg-[#fff0f1] text-[#b32642]'}`}>
-                                    {bill.status}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-[#798397] mt-1">{formatDate(bill.date)} · {bill.items_count} items</p>
-                              </div>
-                              <div className="flex items-center gap-4 text-right">
-                                <div>
-                                  <p className="text-[10px] font-bold text-[#798397] uppercase">Total</p>
-                                  <p className="text-sm font-bold text-[#20283b] tabular-nums">{money(bill.bill_total)}</p>
-                                </div>
-                                <div>
-                                  <p className="text-[10px] font-bold text-[#798397] uppercase">Paid</p>
-                                  <p className="text-sm font-bold text-[#16804a] tabular-nums">{money(bill.amount_paid)}</p>
-                                </div>
-                                <div>
-                                  <p className="text-[10px] font-bold text-[#798397] uppercase">Due</p>
-                                  <p className={`text-sm font-black tabular-nums ${bill.amount_due > 0 ? 'text-[#b32642]' : 'text-[#16804a]'}`}>{money(bill.amount_due)}</p>
-                                </div>
-                                {bill.status === 'open' && (
-                                  <button
-                                    onClick={() => openSettle(bill, g)}
-                                    className="px-3 py-1.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-xs font-bold rounded-lg transition-colors"
-                                  >
-                                    Pay
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Items */}
-                            {bill.items.length > 0 && (
-                              <div className="bg-[#f9fafb] rounded-lg border border-[#eef1f6] overflow-hidden">
-                                <table className="w-full text-xs">
-                                  <thead>
-                                    <tr className="bg-[#f5f7fb]">
-                                      <th className="px-3 py-2 text-left font-bold text-[#798397] uppercase tracking-wide">Item</th>
-                                      <th className="px-3 py-2 text-left font-bold text-[#798397] uppercase tracking-wide">Size</th>
-                                      <th className="px-3 py-2 text-right font-bold text-[#798397] uppercase tracking-wide">Qty</th>
-                                      <th className="px-3 py-2 text-right font-bold text-[#798397] uppercase tracking-wide">Price</th>
-                                      <th className="px-3 py-2 text-right font-bold text-[#798397] uppercase tracking-wide">Total</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {bill.items.map(it => (
-                                      <tr key={it.id} className="border-t border-[#eef1f6]">
-                                        <td className="px-3 py-2 font-semibold text-[#20283b]">{it.name}</td>
-                                        <td className="px-3 py-2 text-[#798397]">{it.size || '—'}</td>
-                                        <td className="px-3 py-2 text-right tabular-nums">{it.qty}</td>
-                                        <td className="px-3 py-2 text-right tabular-nums">{money(it.price)}</td>
-                                        <td className="px-3 py-2 text-right font-semibold tabular-nums">{money(it.line_total)}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-
-                            {/* Payment history */}
-                            {bill.settlements.length > 0 && (
-                              <div>
-                                <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide mb-1.5 flex items-center gap-1">
-                                  <Clock className="w-3 h-3" /> Payment history
-                                </p>
-                                <ul className="space-y-1.5">
-                                  {bill.settlements.map((s, idx) => {
-                                    const paidSoFar = bill.settlements.slice(0, idx + 1).reduce((sum, x) => sum + x.amount, 0);
-                                    const remainingAfter = Math.max(0, bill.bill_total - paidSoFar);
-                                    return (
-                                      <li key={s.id} className="flex items-center justify-between gap-3 bg-[#eaf5ef] border border-[#c3e6cf] rounded-lg px-3 py-2 text-xs">
-                                        <div>
-                                          <span className="font-bold text-[#16804a]">+{money(s.amount)}</span>
-                                          <span className="text-[#798397] ml-2">{fmtDateTime(s.created_at)}</span>
-                                          {s.notes && <p className="text-[#798397] mt-0.5 italic">{s.notes}</p>}
-                                        </div>
-                                        <span className="text-[#798397]">
-                                          Due after: <span className="font-bold text-[#20283b] tabular-nums">{money(remainingAfter)}</span>
-                                        </span>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+          {/* Customer groups */}
+          {loading ? (
+            <div className="divide-y divide-line-soft">
+              {[0, 1, 2, 3].map(i => (
+                <div key={i} className="flex items-center gap-4 px-4 sm:px-5 py-4">
+                  <Skeleton className="w-10 h-10 rounded-full" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-40" />
+                    <Skeleton className="h-3 w-56" />
                   </div>
+                  <Skeleton className="h-6 w-24" />
                 </div>
-              );
-            })}
-
-            {/* Pagination */}
-            {customersTotal > 0 && (
-              <div className="flex items-center justify-between flex-wrap gap-3 bg-[#fafbfd] border border-[#e5e9f0] rounded-xl px-5 py-3 text-sm">
-                <span className="text-xs text-[#798397]">
-                  Showing <span className="font-bold text-[#20283b] tabular-nums">{Math.min((safePage - 1) * pageSize + 1, customersTotal)}–{Math.min(safePage * pageSize, customersTotal)}</span>
-                  {' '}of <span className="font-bold text-[#20283b] tabular-nums">{customersTotal}</span> customers
-                </span>
-                <div className="flex items-center gap-4 flex-wrap">
-                  <div className="flex items-center gap-1">
+              ))}
+            </div>
+          ) : filteredGroups.length === 0 ? (
+            <EmptyState
+              icon={ReceiptText}
+              title={`No ${statusFilter !== 'all' ? statusFilter + ' ' : ''}dues found`}
+              description={search ? 'Try a different name, phone or invoice number.' : 'Bills with a pending balance show up here.'}
+            />
+          ) : (
+            <div className="divide-y divide-line-soft">
+              {pagedGroups.map(g => {
+                const k = keyOf(g);
+                const isOpen = expanded.has(k);
+                const openDue = g.bills.filter(b => b.status === 'open').reduce((s, b) => s + b.amount_due, 0);
+                const paidInView = g.bills.reduce((s, b) => s + b.amount_paid, 0);
+                return (
+                  <div key={k} className="tf-list-in">
+                    {/* Group header */}
                     <button
-                      disabled={safePage <= 1}
-                      onClick={() => setPage(p => Math.max(1, p - 1))}
-                      className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-90"
-                      aria-label="Previous page"
+                      onClick={() => toggleGroup(g)}
+                      aria-expanded={isOpen}
+                      className={cn('w-full flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-4 text-left transition-colors', isOpen ? 'bg-soft' : 'hover:bg-soft')}
                     >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    {Array.from({ length: totalPages }, (_, i) => i + 1)
-                      .filter(n => n === 1 || n === totalPages || Math.abs(n - safePage) <= 1)
-                      .reduce<(number | 'dots')[]>((acc, n, i, arr) => {
-                        if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('dots');
-                        acc.push(n);
-                        return acc;
-                      }, [])
-                      .map((n, i) =>
-                        n === 'dots' ? (
-                          <span key={`d${i}`} className="px-1 text-xs text-[#98a2b6]">...</span>
+                      <span
+                        className={cn(
+                          'w-10 h-10 rounded-full flex items-center justify-center text-[13px] font-semibold shrink-0 transition-colors',
+                          openDue > 0 ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success',
+                        )}
+                      >
+                        {initials(g.customer_name || 'Walk-in')}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-[15px] font-semibold text-ink truncate">{g.customer_name || 'Walk-in'}</p>
+                          {g.open_bills > 0 && <Badge tone="danger">{g.open_bills} open</Badge>}
+                        </div>
+                        <div className="flex items-center gap-x-3 gap-y-0.5 mt-0.5 text-xs text-muted flex-wrap">
+                          {g.customer_phone && (
+                            <span className="inline-flex items-center gap-1 tabular-nums"><Phone className="w-3 h-3" />+91 {g.customer_phone}</span>
+                          )}
+                          <span>{g.bills_count} bill{g.bills_count !== 1 ? 's' : ''}</span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        {openDue > 0 ? (
+                          <>
+                            <p className="text-xs text-muted">Open due</p>
+                            <p className="text-base sm:text-lg font-bold tabular-nums text-danger">{money(openDue)}</p>
+                          </>
                         ) : (
-                          <button
-                            key={n}
-                            onClick={() => setPage(n)}
-                            className={`min-w-7 h-7 rounded-lg text-xs font-bold transition-all active:scale-90 ${
-                              safePage === n
-                                ? 'bg-[#237a59] text-white shadow-sm'
-                                : 'text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b]'
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        )
-                      )}
-                    <button
-                      disabled={safePage >= totalPages}
-                      onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                      className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-90"
-                      aria-label="Next page"
-                    >
-                      <ChevronRight className="w-4 h-4" />
+                          <>
+                            <p className="text-xs text-muted">Total paid</p>
+                            <p className="text-base sm:text-lg font-bold tabular-nums text-success">{money(paidInView)}</p>
+                            <p className="text-[11px] font-medium text-success">All settled</p>
+                          </>
+                        )}
+                      </div>
+                      <ChevronDown className={cn('w-5 h-5 text-faint shrink-0 transition-transform duration-200', isOpen && 'rotate-180 text-ink')} />
                     </button>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-[#798397]">
-                    <label className="font-semibold uppercase tracking-wide whitespace-nowrap">Rows per page</label>
-                    <div className="w-24">
-                      <Select
-                        value={String(pageSize)}
-                        onChange={v => setPageSize(Number(v))}
-                        options={[10, 25, 50, 100].map(n => ({ value: String(n), label: String(n) }))}
-                        searchable={false}
-                      />
+
+                    {/* Expandable bills */}
+                    <div className={cn('grid transition-all duration-300 ease-out', isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+                      <div className="overflow-hidden">
+                        <div className="bg-soft border-t border-line-soft px-3 sm:px-5 pt-3 pb-5 space-y-3">
+                          {g.customer_phone && (
+                            <div className="flex justify-end">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={MessageCircle}
+                                onClick={() => sendWhatsApp(g)}
+                                disabled={openDue <= 0}
+                                title={openDue <= 0 ? 'No open dues to remind about' : 'Send WhatsApp reminder'}
+                                className="text-[#25d366]! hover:text-[#25d366]!"
+                              >
+                                WhatsApp reminder for all dues
+                              </Button>
+                            </div>
+                          )}
+
+                          {g.bills.map(bill => (
+                            <div key={bill.id} className="bg-surface border border-line rounded-xl shadow-card overflow-hidden">
+                              {/* Bill header */}
+                              <div className="p-4 space-y-3">
+                                <div className="flex items-start justify-between gap-3 flex-wrap">
+                                  <div className="flex items-start gap-3 min-w-0">
+                                    <span className="w-9 h-9 rounded-lg bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                                      <FileText className="w-4 h-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-mono text-sm font-semibold text-ink">{bill.invoice_no}</span>
+                                        <Badge tone={bill.status === 'settled' ? 'success' : 'danger'} dot>
+                                          {bill.status === 'settled' ? 'Settled' : 'Open'}
+                                        </Badge>
+                                      </div>
+                                      <p className="text-xs text-muted mt-0.5">{formatDate(bill.date)} · {bill.items_count} items</p>
+                                    </div>
+                                  </div>
+                                  {bill.status === 'open' && (
+                                    <Button size="sm" icon={IndianRupee} onClick={() => openSettle(bill, g)}>Record payment</Button>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-3 gap-2 text-sm">
+                                  <div>
+                                    <p className="text-xs text-muted">Total</p>
+                                    <p className="font-semibold text-ink tabular-nums">{money(bill.bill_total)}</p>
+                                  </div>
+                                  <div>
+                                    <p className="text-xs text-muted">Paid</p>
+                                    <p className="font-semibold text-success tabular-nums">{money(bill.amount_paid)}</p>
+                                  </div>
+                                  <div className="text-right">
+                                    <p className="text-xs text-muted">Due</p>
+                                    <p className={cn('font-bold tabular-nums', bill.amount_due > 0 ? 'text-danger' : 'text-success')}>{money(bill.amount_due)}</p>
+                                  </div>
+                                </div>
+                                <PaidBar paid={bill.amount_paid} total={bill.bill_total} />
+                              </div>
+
+                              {/* Items */}
+                              {bill.items.length > 0 && (
+                                <div className="border-t border-line-soft">
+                                  <TableWrap flush>
+                                    <THead>
+                                      <Th>Item</Th>
+                                      <Th>Size</Th>
+                                      <Th align="right">Qty</Th>
+                                      <Th align="right">Price</Th>
+                                      <Th align="right">Total</Th>
+                                    </THead>
+                                    <TBody>
+                                      {bill.items.map(it => (
+                                        <Tr key={it.id}>
+                                          <Td className="py-2.5 font-medium text-ink">{it.name}</Td>
+                                          <Td className="py-2.5 text-muted">{it.size || '—'}</Td>
+                                          <Td align="right" className="py-2.5 tabular-nums">{it.qty}</Td>
+                                          <Td align="right" className="py-2.5 tabular-nums whitespace-nowrap">{money(it.price)}</Td>
+                                          <Td align="right" className="py-2.5 font-semibold text-ink tabular-nums whitespace-nowrap">{money(it.line_total)}</Td>
+                                        </Tr>
+                                      ))}
+                                    </TBody>
+                                  </TableWrap>
+                                </div>
+                              )}
+
+                              {/* Payment history — timeline */}
+                              {bill.settlements.length > 0 && (
+                                <div className="border-t border-line-soft px-4 py-3.5">
+                                  <p className="text-[13px] font-medium text-ink-2 mb-2.5 flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5 text-faint" /> Payment history
+                                  </p>
+                                  <ol className="relative space-y-3 pl-5 before:absolute before:left-[5px] before:top-1.5 before:bottom-1.5 before:w-px before:bg-line">
+                                    {bill.settlements.map((s, idx) => {
+                                      const paidSoFar = bill.settlements.slice(0, idx + 1).reduce((sum, x) => sum + x.amount, 0);
+                                      const remainingAfter = Math.max(0, bill.bill_total - paidSoFar);
+                                      return (
+                                        <li key={s.id} className="relative flex items-start justify-between gap-3 text-xs">
+                                          <span className="absolute -left-5 top-1 w-[11px] h-[11px] rounded-full bg-success ring-[3px] ring-success-soft" />
+                                          <div className="min-w-0">
+                                            <span className="text-sm font-semibold text-success tabular-nums">+{money(s.amount)}</span>
+                                            <span className="text-muted ml-2">{fmtDateTime(s.created_at)}</span>
+                                            {s.notes && <p className="text-muted mt-0.5">{s.notes}</p>}
+                                          </div>
+                                          <span className="text-muted whitespace-nowrap">
+                                            Due after <span className={cn('font-semibold tabular-nums', remainingAfter > 0 ? 'text-ink' : 'text-success')}>{money(remainingAfter)}</span>
+                                          </span>
+                                        </li>
+                                      );
+                                    })}
+                                  </ol>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {!loading && filteredGroups.length > 0 && customersTotal > 0 && (
+            <div className="flex items-center justify-between flex-wrap gap-3 px-4 sm:px-5 py-3 border-t border-line-soft bg-soft rounded-b-2xl">
+              <span className="text-[13px] text-muted">
+                Showing <span className="font-semibold text-ink tabular-nums">{Math.min((safePage - 1) * pageSize + 1, customersTotal)}–{Math.min(safePage * pageSize, customersTotal)}</span>
+                {' '}of <span className="font-semibold text-ink tabular-nums">{customersTotal}</span> customers
+              </span>
+              <div className="flex items-center gap-4 flex-wrap">
+                <div className="flex items-center gap-1">
+                  <IconButton icon={ChevronLeft} label="Previous page" size="sm" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} />
+                  {pageNumbers.map((n, i) =>
+                    n === 'dots' ? (
+                      <span key={`d${i}`} className="px-1 text-xs text-faint">…</span>
+                    ) : (
+                      <button
+                        key={n}
+                        onClick={() => setPage(n)}
+                        aria-current={safePage === n ? 'page' : undefined}
+                        className={cn(
+                          'min-w-7 h-7 px-1.5 rounded-lg text-xs font-semibold tabular-nums active:scale-90',
+                          safePage === n ? 'bg-primary text-white shadow-sm' : 'text-muted hover:bg-subtle hover:text-ink',
+                        )}
+                      >
+                        {n}
+                      </button>
+                    ),
+                  )}
+                  <IconButton icon={ChevronRight} label="Next page" size="sm" disabled={safePage >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))} />
+                </div>
+                <div className="flex items-center gap-2 text-[13px] text-muted">
+                  <span className="whitespace-nowrap">Rows per page</span>
+                  <div className="w-20">
+                    <Select
+                      compact
+                      value={String(pageSize)}
+                      onChange={v => setPageSize(Number(v))}
+                      options={[10, 25, 50, 100].map(n => ({ value: String(n), label: String(n) }))}
+                      searchable={false}
+                    />
                   </div>
                 </div>
               </div>
-            )}
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+        </Card>
+      </PageBody>
 
-      {/* Settle Modal */}
+      {/* Settle modal */}
       <Modal
         open={!!settling}
-        onClose={() => { setSettling(null); setSettleCustomer(null); }}
-        title="Record Payment"
+        onClose={closeSettle}
+        title="Record payment"
+        description={settleShown ? `${settleShown.customer.customer_name || 'Walk-in'} · ${settleShown.bill.invoice_no}` : undefined}
+        icon={IndianRupee}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeSettle} disabled={saving}>Cancel</Button>
+            <Button onClick={handleSettle} loading={saving}>{saving ? 'Saving…' : 'Confirm payment'}</Button>
+          </>
+        }
       >
-        {settling && settleCustomer && (
-          <div className="space-y-4">
-            <div className="p-4 bg-[#f9fafb] rounded-xl border border-[#e5e9f0] space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-[#798397]">Customer</span><span className="font-semibold">{settleCustomer.customer_name}</span></div>
-              <div className="flex justify-between"><span className="text-[#798397]">Invoice</span><span className="font-mono font-semibold text-[#3479e6]">{settling.invoice_no}</span></div>
-              <div className="flex justify-between"><span className="text-[#798397]">Bill Total</span><span className="font-semibold tabular-nums">{money(settling.bill_total)}</span></div>
-              <div className="flex justify-between"><span className="text-[#798397]">Already Paid</span><span className="font-semibold text-[#16804a] tabular-nums">{money(settling.amount_paid)}</span></div>
-              <div className="flex justify-between pt-2 border-t border-[#e5e9f0]"><span className="font-bold text-[#20283b]">Amount Due</span><span className="font-black text-[#b32642] tabular-nums">{money(settling.amount_due)}</span></div>
-            </div>
+        {settleShown && (() => {
+          const { bill, customer } = settleShown;
+          return (
+            <div className="space-y-5">
+              <dl className="rounded-xl border border-line divide-y divide-line-soft text-sm overflow-hidden">
+                <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted">Customer</dt><dd className="font-medium text-ink truncate">{customer.customer_name}</dd></div>
+                <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted">Invoice</dt><dd className="font-mono font-medium text-ink">{bill.invoice_no}</dd></div>
+                <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted">Bill total</dt><dd className="font-semibold text-ink tabular-nums">{money(bill.bill_total)}</dd></div>
+                <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted">Already paid</dt><dd className="font-semibold text-success tabular-nums">{money(bill.amount_paid)}</dd></div>
+                <div className="flex justify-between gap-3 px-4 py-3 bg-danger-soft"><dt className="font-medium text-danger">Amount due</dt><dd className="font-bold text-danger tabular-nums">{money(bill.amount_due)}</dd></div>
+              </dl>
 
-            <div>
-              <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Amount Received (₹)</label>
-              <input
-                type="number"
-                min="0.01"
-                max={settling.amount_due}
-                step="0.01"
-                value={settleAmount}
-                onChange={e => {
-                  const v = e.target.value;
-                  const n = Number(v);
-                  if (n > settling.amount_due) { setSettleAmount(String(settling.amount_due.toFixed(2))); return; }
-                  setSettleAmount(v);
-                }}
-                className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-              />
-              <p className="mt-1 text-[11px] text-[#798397]">Maximum: {money(settling.amount_due)}. Overpayment is not allowed.</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Payment Method</label>
-                <Select
-                  value={settleMethod}
-                  onChange={setSettleMethod}
-                  options={PAYMENT_METHODS.map(m => ({ value: m, label: m }))}
+              <Field label="Amount received" hint={`Maximum ${money(bill.amount_due)}. Overpayment is not allowed.`}>
+                <Input
+                  type="number"
+                  min="0.01"
+                  max={bill.amount_due}
+                  step="0.01"
+                  inputMode="decimal"
+                  prefix="₹"
+                  value={settleAmount}
+                  onChange={e => {
+                    const v = e.target.value;
+                    const n = Number(v);
+                    if (n > bill.amount_due) { setSettleAmount(String(bill.amount_due.toFixed(2))); return; }
+                    setSettleAmount(v);
+                  }}
+                  className="font-semibold tabular-nums"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Date</label>
-                <DatePicker value={settleDate} onChange={v => setSettleDate(v)} placeholder="Select date" clearable={false} />
-              </div>
-            </div>
+              </Field>
 
-            <div>
-              <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Notes (optional)</label>
-              <input
-                value={settleNotes}
-                onChange={e => setSettleNotes(e.target.value)}
-                placeholder="e.g. received at counter"
-                className="w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-              />
-            </div>
+              <FormGrid cols={2}>
+                <Field label="Payment method">
+                  <Select value={settleMethod} onChange={setSettleMethod} options={PAYMENT_METHODS.map(m => ({ value: m, label: m }))} />
+                </Field>
+                <Field label="Date">
+                  <DatePicker value={settleDate} onChange={v => setSettleDate(v)} placeholder="Select date" clearable={false} />
+                </Field>
+              </FormGrid>
 
-            <div className="flex justify-between px-3 py-2.5 rounded-lg bg-[#eaf5ef] border border-[#c3e6cf]">
-              <span className="text-sm font-bold text-[#237a59]">Remaining After Payment</span>
-              <span className="text-sm font-black text-[#237a59] tabular-nums">{money(settleRemainingPreview)}</span>
-            </div>
+              <Field label="Notes" hint="Optional">
+                <Input value={settleNotes} onChange={e => setSettleNotes(e.target.value)} placeholder="e.g. received at counter" />
+              </Field>
 
-            <div className="flex gap-3 pt-2">
-              <button
-                onClick={() => { setSettling(null); setSettleCustomer(null); }}
-                className="flex-1 py-2.5 border border-[#e5e9f0] text-[#798397] font-semibold rounded-lg text-sm hover:bg-[#f5f7fb] transition-colors"
+              <div
+                className={cn(
+                  'flex items-center justify-between px-4 py-3 rounded-xl border transition-colors duration-200',
+                  settleRemainingPreview > 0 ? 'bg-warning-soft border-warning-line' : 'bg-success-soft border-success-line',
+                )}
               >
-                Cancel
-              </button>
-              <button
-                onClick={handleSettle}
-                disabled={saving}
-                className="flex-1 py-2.5 bg-[#237a59] hover:bg-[#1d6649] text-white font-semibold rounded-lg text-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                {saving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Saving…</> : 'Confirm Payment'}
-              </button>
+                <span className={cn('text-[13px] font-medium', settleRemainingPreview > 0 ? 'text-warning' : 'text-success')}>
+                  Remaining after payment
+                </span>
+                <span className={cn('text-base font-bold tabular-nums', settleRemainingPreview > 0 ? 'text-warning' : 'text-success')}>
+                  {money(settleRemainingPreview)}
+                </span>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

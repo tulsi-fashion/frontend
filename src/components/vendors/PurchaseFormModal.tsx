@@ -1,11 +1,10 @@
 'use client';
 import { useRef, useState } from 'react';
-import Modal from '../ui/Modal';
-import Select from '../ui/Select';
-import DatePicker from '../ui/DatePicker';
+import { ShoppingBag } from 'lucide-react';
+import { Modal, Select, DatePicker, Button, Input, Field, FormSection, Badge } from '../ui';
 import ImageUpload from '../ui/ImageUpload';
 import { api } from '../../lib/api';
-import { money, today } from '../../lib/utils';
+import { money, today, cn } from '../../lib/utils';
 import { showToast } from '../ui/Toast';
 import { PAY_METHODS, Vendor, VendorRow } from '../../types';
 
@@ -13,9 +12,6 @@ const EMPTY = {
   vendor_phone: '', vendor_name: '', item_name: '', qty: '1', total_cost: '', date: '',
   amount_paid: '', payment_method: 'Cash', notes: '',
 };
-
-const input = 'w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] disabled:bg-[#f5f7fb] disabled:text-[#798397]';
-const labelCls = 'block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5';
 
 /**
  * Record a purchase from a vendor. When `vendor` is given the vendor fields are locked;
@@ -121,141 +117,146 @@ export default function PurchaseFormModal({ open, onClose, onSaved, vendor }: {
   const locked = !!vendor;
 
   return (
-    <Modal open={open} onClose={onClose} title="New Purchase" maxWidth="max-w-2xl">
-      <div className="space-y-5">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="New purchase"
+      description={locked ? `Record a purchase from ${vendor?.name}` : 'The vendor is matched by mobile number, or created on save'}
+      icon={ShoppingBag}
+      size="2xl"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button onClick={save} loading={saving}>{saving ? 'Saving…' : 'Save purchase'}</Button>
+        </>
+      }
+    >
+      <div className="space-y-6">
         {/* Vendor */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-sm font-bold text-[#20283b]">Vendor</p>
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h3 className="text-sm font-semibold text-ink">Vendor</h3>
             {!locked && form.vendor_phone.length === 10 && (
-              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full tf-fade-in ${match ? 'text-[#16804a] bg-[#e6f5eb]' : 'text-[#3479e6] bg-[#e8f0fd]'}`}>
-                {match ? 'Existing vendor' : 'New vendor — will be created'}
+              <span key={match ? 'existing' : 'new'} className="tf-fade-in">
+                <Badge tone={match ? 'success' : 'primary'} dot>
+                  {match ? 'Existing vendor' : 'New vendor — will be created'}
+                </Badge>
               </span>
             )}
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div className="relative">
-              <label className={labelCls}>Mobile No *</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-[#798397] pointer-events-none">+91</span>
-                <input
-                  value={form.vendor_phone}
-                  onChange={e => onPhone(e.target.value)}
-                  onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
-                  disabled={locked}
-                  inputMode="numeric"
-                  placeholder="10-digit number"
-                  className={`${input} pl-11`}
-                />
-              </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Mobile no." required className="relative">
+              <Input
+                value={form.vendor_phone}
+                onChange={e => onPhone(e.target.value)}
+                onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
+                disabled={locked}
+                inputMode="numeric"
+                placeholder="10-digit number"
+                prefix="+91"
+                className="pl-11! tabular-nums"
+              />
               {!locked && suggestOpen && suggestions.length > 0 && (
-                <ul className="absolute z-20 left-0 right-0 top-full mt-1 bg-white border border-[#e5e9f0] rounded-lg shadow-lg max-h-48 overflow-y-auto tf-drop-in">
+                <ul className="absolute z-20 left-0 right-0 top-full mt-1 bg-surface border border-line rounded-xl shadow-pop max-h-52 overflow-y-auto p-1 tf-drop-in">
                   {suggestions.map(v => (
-                    <li key={v.id} onMouseDown={e => { e.preventDefault(); pick(v); }}
-                      className="px-3 py-2 text-sm cursor-pointer border-b last:border-b-0 border-[#eef1f6] hover:bg-[#f5f7fb] transition-colors">
-                      <p className="font-semibold text-[#20283b]">{v.name}</p>
-                      <p className="text-xs text-[#798397] font-mono">{v.phone}{v.due > 0 ? ` · Due ${money(v.due)}` : ''}</p>
+                    <li
+                      key={v.id}
+                      onMouseDown={e => { e.preventDefault(); pick(v); }}
+                      className="px-3 py-2 rounded-lg text-sm cursor-pointer hover:bg-soft transition-colors"
+                    >
+                      <p className="font-medium text-ink">{v.name}</p>
+                      <p className="text-xs text-muted">
+                        <span className="font-mono">{v.phone}</span>
+                        {v.due > 0 && <span className="text-danger tabular-nums"> · Due {money(v.due)}</span>}
+                      </p>
                     </li>
                   ))}
                 </ul>
               )}
-            </div>
-            <div>
-              <label className={labelCls}>Vendor Name *</label>
-              <input
+            </Field>
+            <Field label="Vendor name" required>
+              <Input
                 value={form.vendor_name}
                 onChange={e => set('vendor_name', e.target.value.slice(0, 100))}
                 disabled={locked || !!match}
                 placeholder="e.g. Shree Textiles"
-                className={input}
               />
-            </div>
+            </Field>
           </div>
-        </div>
+        </section>
 
         {/* Item */}
-        <div>
-          <p className="text-sm font-bold text-[#20283b] mb-2">Purchase</p>
-          <div className="grid sm:grid-cols-[1fr_100px_140px] gap-3">
-            <div>
-              <label className={labelCls}>Item / Design *</label>
-              <input value={form.item_name} onChange={e => set('item_name', e.target.value.slice(0, 150))} placeholder="e.g. Plazo pair" className={input} />
-            </div>
-            <div>
-              <label className={labelCls}>Qty *</label>
-              <input type="number" min="1" step="1" inputMode="numeric" value={form.qty} onChange={e => set('qty', e.target.value)} className={`${input} text-right tabular-nums`} />
-            </div>
-            <div>
-              <label className={labelCls}>Total Cost (₹) *</label>
-              <input type="number" min="0" step="0.01" inputMode="decimal" value={form.total_cost} onChange={e => set('total_cost', e.target.value)} placeholder="0" className={`${input} text-right tabular-nums`} />
-            </div>
+        <FormSection title="Purchase">
+          <div className="grid grid-cols-2 sm:grid-cols-[1fr_100px_150px] gap-4">
+            <Field label="Item / design" required className="col-span-2 sm:col-span-1">
+              <Input value={form.item_name} onChange={e => set('item_name', e.target.value.slice(0, 150))} placeholder="e.g. Plazo pair" />
+            </Field>
+            <Field label="Qty" required>
+              <Input type="number" min="1" step="1" inputMode="numeric" value={form.qty} onChange={e => set('qty', e.target.value)} className="text-right tabular-nums" />
+            </Field>
+            <Field label="Total cost" required>
+              <Input
+                type="number" min="0" step="0.01" inputMode="decimal" prefix="₹"
+                value={form.total_cost} onChange={e => set('total_cost', e.target.value)} placeholder="0"
+                className="text-right tabular-nums"
+              />
+            </Field>
           </div>
-          <div className="mt-3">
-            <ImageUpload
-              label="Design Photos"
-              multiple
-              folder="vendors"
-              existingUrls={photos}
-              onMultipleChange={urls => setPhotos(p => [...p, ...urls].slice(0, 10))}
-              onRemoveExisting={url => setPhotos(p => p.filter(u => u !== url))}
-            />
-          </div>
-        </div>
+          <ImageUpload
+            label="Design Photos"
+            multiple
+            folder="vendors"
+            existingUrls={photos}
+            onMultipleChange={urls => setPhotos(p => [...p, ...urls].slice(0, 10))}
+            onRemoveExisting={url => setPhotos(p => p.filter(u => u !== url))}
+          />
+        </FormSection>
 
         {/* Payment */}
-        <div className="grid sm:grid-cols-3 gap-3">
-          <div>
-            <label className={labelCls}>Date</label>
-            <DatePicker value={form.date} onChange={v => set('date', v)} clearable={false} max={today()} />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-[#798397] uppercase tracking-wide">Paid now (₹)</label>
-              {paidTouched && (
-                <button type="button" onClick={() => setPaidTouched(false)} className="text-[10px] font-semibold text-[#3479e6] hover:underline uppercase tracking-wide tf-fade-in">
+        <FormSection title="Payment">
+          <div className="grid sm:grid-cols-3 gap-4">
+            <Field label="Date">
+              <DatePicker value={form.date} onChange={v => set('date', v)} clearable={false} max={today()} />
+            </Field>
+            <Field
+              label="Paid now"
+              action={paidTouched && (
+                <button type="button" onClick={() => setPaidTouched(false)} className="font-medium text-primary hover:underline tf-fade-in">
                   Full amount
                 </button>
               )}
-            </div>
-            <input type="number" min="0" step="0.01" value={paidStr}
-              onFocus={e => e.target.select()}
-              onChange={e => { setPaidTouched(true); set('amount_paid', e.target.value); }}
-              className={`${input} text-right tabular-nums`} />
+            >
+              <Input
+                type="number" min="0" step="0.01" inputMode="decimal" prefix="₹" value={paidStr}
+                onFocus={e => e.target.select()}
+                onChange={e => { setPaidTouched(true); set('amount_paid', e.target.value); }}
+                className="text-right tabular-nums"
+              />
+            </Field>
+            <Field label="Payment method">
+              <Select value={form.payment_method} onChange={v => set('payment_method', v)} options={PAY_METHODS.map(m => ({ value: m, label: m }))} searchable={false} />
+            </Field>
           </div>
-          <div>
-            <label className={labelCls}>Payment Method</label>
-            <Select value={form.payment_method} onChange={v => set('payment_method', v)} options={PAY_METHODS.map(m => ({ value: m, label: m }))} searchable={false} />
-          </div>
-        </div>
-
-        <div>
-          <label className={labelCls}>Notes</label>
-          <input value={form.notes} onChange={e => set('notes', e.target.value.slice(0, 1000))} placeholder="Optional" className={input} />
-        </div>
+          <Field label="Notes">
+            <Input value={form.notes} onChange={e => set('notes', e.target.value.slice(0, 1000))} placeholder="Optional" />
+          </Field>
+        </FormSection>
 
         {/* Totals */}
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl bg-[#f9fafb] border border-[#e5e9f0] py-2.5">
-            <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Total</p>
-            <p className="text-lg font-black text-[#20283b] tabular-nums">{money(total)}</p>
+        <div className="grid grid-cols-3 rounded-xl border border-line bg-soft divide-x divide-line overflow-hidden">
+          <div className="px-3 py-3 text-center min-w-0">
+            <p className="text-xs font-medium text-muted">Total</p>
+            <p className="text-base sm:text-lg font-bold text-ink tabular-nums mt-0.5 truncate">{money(total)}</p>
           </div>
-          <div className="rounded-xl bg-[#eaf5ef] border border-[#237a59]/20 py-2.5">
-            <p className="text-[10px] font-bold text-[#237a59] uppercase tracking-wide">Paid</p>
-            <p className="text-lg font-black text-[#16804a] tabular-nums">{money(Math.min(paid, total))}</p>
+          <div className="px-3 py-3 text-center min-w-0">
+            <p className="text-xs font-medium text-muted">Paid</p>
+            <p className="text-base sm:text-lg font-bold text-success tabular-nums mt-0.5 truncate">{money(Math.min(paid, total))}</p>
           </div>
-          <div className={`rounded-xl border py-2.5 transition-colors duration-200 ${due > 0 ? 'bg-[#fff0f1] border-[#f5c2c7]' : 'bg-[#f9fafb] border-[#e5e9f0]'}`}>
-            <p className={`text-[10px] font-bold uppercase tracking-wide ${due > 0 ? 'text-[#b32642]' : 'text-[#798397]'}`}>Due</p>
-            <p className={`text-lg font-black tabular-nums ${due > 0 ? 'text-[#b32642]' : 'text-[#16804a]'}`}>{money(due)}</p>
+          <div className={cn('px-3 py-3 text-center min-w-0 transition-colors duration-200', due > 0 ? 'bg-danger-soft' : 'bg-success-soft')}>
+            <p className={cn('text-xs font-medium transition-colors', due > 0 ? 'text-danger' : 'text-success')}>Due</p>
+            <p className={cn('text-base sm:text-lg font-bold tabular-nums mt-0.5 truncate transition-colors', due > 0 ? 'text-danger' : 'text-success')}>{money(due)}</p>
           </div>
         </div>
-
-        <button
-          onClick={save}
-          disabled={saving}
-          className="w-full py-3 bg-[#237a59] hover:bg-[#1d6649] text-white font-bold rounded-xl text-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2"
-        >
-          {saving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Saving…</> : 'Save Purchase'}
-        </button>
       </div>
     </Modal>
   );

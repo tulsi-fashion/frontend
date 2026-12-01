@@ -266,7 +266,7 @@ export default function InvoiceBody({
                         {diff !== 0 && <span className={`ml-1 font-bold ${diff < 0 ? 'text-[#16804a]' : 'text-[#b32642]'}`}>({diff < 0 ? '−' : '+'}{money(Math.abs(diff))})</span>}
                       </span>
                     </div>
-                    {showEditReason && e.reason && <p className="mt-1 text-[#798397] italic">Reason: {e.reason}</p>}
+                    {showEditReason && e.reason && <p className="mt-1 text-[#798397] italic print:hidden">Reason: {e.reason}</p>}
                     {!e.changes?.length && diff !== 0 && (
                       <p className="mt-2 text-[#20283b]">Items / discount updated.</p>
                     )}

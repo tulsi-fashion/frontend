@@ -139,19 +139,19 @@ export default function DatePicker({
           type="button"
           disabled={disabled}
           onClick={() => (open ? hide() : show())}
-          className={`w-full flex items-center gap-2 rounded-lg border bg-white text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] disabled:opacity-60 disabled:cursor-not-allowed ${
-            compact ? 'px-3 py-2 text-sm' : 'px-3 py-2.5 text-sm'
-          } ${open ? 'border-[#237a59] ring-2 ring-[#237a59]/25' : 'border-[#e5e9f0] hover:border-[#c9d1de]'}`}
+          className={`w-full flex items-center gap-2 rounded-lg border bg-surface text-left focus:outline-none focus:ring-[3px] focus:ring-primary/15 focus:border-primary disabled:bg-subtle disabled:text-muted disabled:cursor-not-allowed ${
+            compact ? 'h-9 px-3 text-sm' : 'h-10 px-3 text-sm'
+          } ${open ? 'border-primary ring-[3px] ring-primary/15' : 'border-line hover:border-line-strong'}`}
         >
-          <CalendarDays className={`w-4 h-4 flex-shrink-0 transition-colors ${open || sel ? 'text-[#237a59]' : 'text-[#98a2b6]'}`} />
-          <span className={`flex-1 truncate ${sel ? 'text-[#20283b]' : 'text-[#98a2b6]'}`}>{sel ? pretty(value) : placeholder}</span>
+          <CalendarDays className={`w-4 h-4 flex-shrink-0 transition-colors ${open || sel ? 'text-primary' : 'text-faint'}`} />
+          <span className={`flex-1 truncate ${sel ? 'text-ink' : 'text-faint'}`}>{sel ? pretty(value) : placeholder}</span>
         </button>
         {clearable && sel && !disabled && (
           <button
             type="button"
             title="Clear"
             onClick={() => onChange('')}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#98a2b6] hover:bg-[#fff0f1] hover:text-[#b32642] transition-colors tf-fade-in"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-faint hover:bg-danger-soft hover:text-danger transition-colors tf-fade-in"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -165,23 +165,23 @@ export default function DatePicker({
             position: 'fixed', left: pos.left, width: PANEL_W, zIndex: 100,
             ...(pos.up ? { bottom: window.innerHeight - pos.top + 6 } : { top: pos.top + 6 }),
           }}
-          className={`rounded-2xl bg-white border border-[#e5e9f0] shadow-xl shadow-black/10 p-3 ${
+          className={`rounded-2xl bg-surface border border-line shadow-pop p-3 ${
             open ? (pos.up ? 'tf-drop-up-in' : 'tf-drop-in') : (pos.up ? 'tf-drop-up-out' : 'tf-drop-out')
           }`}
         >
           {/* header */}
           <div className="flex items-center justify-between mb-2">
-            <button type="button" onClick={() => (mode === 'days' ? step(-1) : setView(v => ({ ...v, y: v.y - 12 })))} className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] active:scale-90 transition-all">
+            <button type="button" onClick={() => (mode === 'days' ? step(-1) : setView(v => ({ ...v, y: v.y - 12 })))} className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink active:scale-90 transition-all">
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => setMode(m => (m === 'days' ? 'months' : 'days'))}
-              className="px-3 py-1 rounded-lg text-sm font-bold text-[#20283b] hover:bg-[#f1f3f7] transition-colors"
+              className="px-3 py-1 rounded-lg text-sm font-bold text-ink hover:bg-subtle transition-colors"
             >
               {mode === 'days' ? `${MONTHS[view.m]} ${view.y}` : `${years[0]} - ${years[years.length - 1]}`}
             </button>
-            <button type="button" onClick={() => (mode === 'days' ? step(1) : setView(v => ({ ...v, y: v.y + 12 })))} className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] active:scale-90 transition-all">
+            <button type="button" onClick={() => (mode === 'days' ? step(1) : setView(v => ({ ...v, y: v.y + 12 })))} className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink active:scale-90 transition-all">
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -189,7 +189,7 @@ export default function DatePicker({
           {mode === 'days' ? (
             <div key={`${view.y}-${view.m}`} className={dir === 'next' ? 'tf-slide-next' : dir === 'prev' ? 'tf-slide-prev' : ''}>
               <div className="grid grid-cols-7 mb-1">
-                {DAYS.map(d => <span key={d} className="text-center text-[11px] font-bold text-[#98a2b6] py-1">{d}</span>)}
+                {DAYS.map(d => <span key={d} className="text-center text-[11px] font-bold text-faint py-1">{d}</span>)}
               </div>
               <div className="grid grid-cols-7 gap-y-0.5">
                 {cells.map(c => {
@@ -204,10 +204,10 @@ export default function DatePicker({
                       onClick={() => pickDay(c.s)}
                       className={`h-9 w-9 mx-auto rounded-full text-sm transition-all duration-150 ${
                         isSel
-                          ? 'bg-[#237a59] text-white font-bold shadow-md shadow-[#237a59]/30 scale-105'
+                          ? 'bg-primary text-white font-bold shadow-md shadow-primary/30 scale-105'
                           : off
-                            ? 'text-[#d3d9e4] cursor-not-allowed'
-                            : `hover:bg-[#e6f5eb] hover:text-[#237a59] active:scale-90 ${c.out ? 'text-[#b6bece]' : 'text-[#20283b]'} ${isToday ? 'ring-1 ring-[#237a59] font-bold text-[#237a59]' : ''}`
+                            ? 'text-line-strong cursor-not-allowed'
+                            : `hover:bg-primary-soft hover:text-primary active:scale-90 ${c.out ? 'text-faint' : 'text-ink'} ${isToday ? 'ring-1 ring-primary font-bold text-primary' : ''}`
                       }`}
                     >
                       {c.day}
@@ -225,21 +225,21 @@ export default function DatePicker({
                     type="button"
                     onClick={() => { setView(v => ({ ...v, m: i })); setMode('days'); }}
                     className={`py-2 rounded-lg text-xs font-bold transition-all active:scale-95 ${
-                      i === view.m ? 'bg-[#237a59] text-white' : 'text-[#20283b] hover:bg-[#e6f5eb] hover:text-[#237a59]'
+                      i === view.m ? 'bg-primary text-white' : 'text-ink hover:bg-primary-soft hover:text-primary'
                     }`}
                   >
                     {m.slice(0, 3)}
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-[#eef1f6]">
+              <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-line-soft">
                 {years.map(y => (
                   <button
                     key={y}
                     type="button"
                     onClick={() => setView(v => ({ ...v, y }))}
                     className={`py-2 rounded-lg text-xs font-bold transition-all active:scale-95 ${
-                      y === view.y ? 'bg-[#237a59] text-white' : 'text-[#20283b] hover:bg-[#e6f5eb] hover:text-[#237a59]'
+                      y === view.y ? 'bg-primary text-white' : 'text-ink hover:bg-primary-soft hover:text-primary'
                     }`}
                   >
                     {y}
@@ -250,12 +250,12 @@ export default function DatePicker({
           )}
 
           {/* footer */}
-          <div className="flex items-center justify-between mt-3 pt-3 border-t border-[#eef1f6]">
+          <div className="flex items-center justify-between mt-3 pt-3 border-t border-line-soft">
             <button
               type="button"
               disabled={disabledDay(today)}
               onClick={() => pickDay(today)}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#237a59] bg-[#e6f5eb] hover:bg-[#d3eddc] active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3 py-1.5 rounded-lg text-xs font-bold text-primary bg-primary-soft hover:bg-primary-soft active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Today
             </button>
@@ -264,7 +264,7 @@ export default function DatePicker({
                 type="button"
                 disabled={!sel}
                 onClick={() => { onChange(''); hide(); }}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#798397] hover:bg-[#fff0f1] hover:text-[#b32642] active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-muted hover:bg-danger-soft hover:text-danger active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Clear
               </button>

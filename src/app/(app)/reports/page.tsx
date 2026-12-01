@@ -1,21 +1,24 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PieChart, Pie, Cell, Tooltip, Legend, BarChart, Bar, LineChart, Line,
+  Tooltip, BarChart, Bar, AreaChart, Area, ReferenceLine,
   XAxis, YAxis, CartesianGrid, ResponsiveContainer,
 } from 'recharts';
 import {
-  Download, TrendingUp, TrendingDown, Filter, RotateCcw, ChevronDown, ChevronUp,
-  Calendar, Users, Package, CreditCard, BarChart3, PieChart as PieIcon, Receipt,
+  Download, TrendingUp, Filter, RotateCcw, ChevronDown, Search, Play,
+  Package, CreditCard, PieChart as PieIcon, Receipt,
+  IndianRupee, Wallet, Tag, Boxes, History, ChartColumn, ChartLine, ChartArea,
 } from 'lucide-react';
 import { api } from '../../../lib/api';
-import { money, formatDate, today } from '../../../lib/utils';
+import { money, formatDate, today, cn } from '../../../lib/utils';
+import { theme, chartStyle } from '../../../lib/theme';
 import { Sale } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
-import DatePicker from '../../../components/ui/DatePicker';
-import Select from '../../../components/ui/Select';
-import MultiSelect from '../../../components/ui/MultiSelect';
+import {
+  PageHeader, PageBody, Button, Card, CardHeader, Field, Input, Select, MultiSelect, DatePicker,
+  StatCard, Segmented, Chip, Badge, StatusBadge, EmptyState, Skeleton,
+  TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../components/ui';
+import { ChartTooltip, DonutChart, axisProps, compactMoney } from '../../../components/dashboard/SpendAnalytics';
 
 /* ────────── Types ────────── */
 interface Summary {
@@ -100,37 +103,23 @@ function presetRange(key: string): { from: string; to: string } {
 }
 
 /* ────────── UI atoms ────────── */
-function KPI({
-  label, value, sub, color, delta,
-}: { label: string; value: string; sub?: string; color?: string; delta?: number | null }) {
-  const up = (delta ?? 0) >= 0;
+/** Labelled share-of-total row with an animated bar (payment methods, categories). */
+function ShareRow({ title, meta, value, sub, pct }: { title: React.ReactNode; meta: React.ReactNode; value: string; sub?: string; pct: number }) {
   return (
-    <div className="bg-white rounded-xl border border-[#e5e9f0] p-4 shadow-sm transition-shadow hover:shadow-md">
-      <div className="flex items-start justify-between">
-        <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wide">{label}</p>
-        {delta !== undefined && delta !== null && (
-          <span className={`inline-flex items-center gap-0.5 text-[11px] font-bold rounded px-1.5 py-0.5 ${up ? 'bg-[#e6f5eb] text-[#16804a]' : 'bg-[#fff0f1] text-[#b32642]'}`}>
-            {up ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {Math.abs(delta).toFixed(1)}%
-          </span>
-        )}
-      </div>
-      <p className={`text-2xl font-black mt-1.5 tracking-tight ${color || 'text-[#20283b]'}`}>{value}</p>
-      {sub && <p className="text-xs text-[#798397] mt-0.5">{sub}</p>}
-    </div>
-  );
-}
-function Section({ title, icon: Icon, right, children }: { title: string; icon?: any; right?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          {Icon && <Icon className="w-4 h-4 text-[#798397]" />}
-          <h3 className="text-base font-bold text-[#20283b]">{title}</h3>
+    <div className="py-3 first:pt-0 last:pb-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-ink truncate">{title}</p>
+          <p className="text-xs text-muted mt-0.5 tabular-nums">{meta}</p>
         </div>
-        {right}
+        <div className="text-right shrink-0">
+          <p className="text-sm font-semibold text-ink tabular-nums">{value}</p>
+          {sub && <p className="text-xs text-muted tabular-nums">{sub}</p>}
+        </div>
       </div>
-      {children}
+      <div className="h-1.5 mt-2 bg-subtle rounded-full overflow-hidden">
+        <div className="h-full bg-primary rounded-full transition-all duration-500 ease-out" style={{ width: `${Math.min(100, pct)}%` }} />
+      </div>
     </div>
   );
 }
@@ -162,7 +151,7 @@ export default function ReportsPage() {
   const [groupBy, setGroupBy] = useState<'day' | 'week' | 'month'>('day');
   const [sortBy, setSortBy] = useState('date_asc');
   const [filtersOpen, setFiltersOpen] = useState(true);
-  const [chartType, setChartType] = useState<'bar' | 'line'>('bar');
+  const [chartType, setChartType] = useState<'bar' | 'line' | 'area'>('bar');
 
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -254,6 +243,8 @@ export default function ReportsPage() {
       profit: Number(d.gross_profit || 0),
     }));
   }, [data, groupBy]);
+  // a line/area needs 2+ points; with one point show bars
+  const chartKind = chartData.length < 2 ? 'bar' : chartType;
 
   // Sorted invoices
   const sortedInvoices = useMemo(() => {
@@ -274,8 +265,8 @@ export default function ReportsPage() {
   }, [data, sortBy]);
 
   const salesDonut = data ? [
-    { name: 'COGS', value: data.summary.total_cogs, color: '#a55b00' },
-    { name: 'Gross Profit', value: Math.max(0, data.summary.gross_profit), color: '#237a59' },
+    { name: 'COGS', value: data.summary.total_cogs, color: theme.lineStrong },
+    { name: 'Gross profit', value: Math.max(0, data.summary.gross_profit), color: theme.profit },
   ] : [];
 
   const methodOptions = (availableMethods.length ? availableMethods : ['cash', 'upi', 'card', 'credit', 'mixed'])
@@ -285,513 +276,481 @@ export default function ReportsPage() {
     paymentMethods.length > 0 || paymentStatuses.length > 0 ||
     !!customer.trim() || !!minTotal || !!maxTotal;
 
+  const prevAvg = data && chartData.length ? data.comparison.prev_sales / chartData.length : null;
+  const topSellerChart = (data?.best_selling || []).slice(0, 12).map(p => ({
+    label: `${p.name}${p.size ? ` (${p.size})` : ''}`,
+    units: Number(p.units_sold) || 0,
+  }));
+
+  const activeFilterCount =
+    paymentMethods.length + paymentStatuses.length + (customer ? 1 : 0) + (minTotal ? 1 : 0) + (maxTotal ? 1 : 0);
+  const groupLabel = groupBy === 'day' ? 'Daily' : groupBy === 'week' ? 'Weekly' : 'Monthly';
+
   return (
     <div>
-      <TopBar
-        title="Reports & Analytics"
+      <PageHeader
+        title="Reports & analytics"
+        subtitle="Sales, profit, payments and best sellers for any date range"
         actions={
           data ? (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={exportInvoicesCSV}
-                className="flex items-center gap-2 px-3 py-2 bg-white border border-[#e5e9f0] hover:bg-[#f5f7fb] text-[#20283b] text-sm font-semibold rounded-lg transition-colors"
-              >
-                <Download className="w-4 h-4" /> Export Invoices
-              </button>
-              <button
-                onClick={exportCSV}
-                className="flex items-center gap-2 px-4 py-2 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-colors shadow-sm"
-              >
-                <Download className="w-4 h-4" /> Export CSV
-              </button>
-            </div>
+            <>
+              <Button variant="secondary" icon={Download} onClick={exportInvoicesCSV}>Export invoices</Button>
+              <Button icon={Download} onClick={exportCSV}>Export CSV</Button>
+            </>
           ) : undefined
         }
       />
 
-      <div className="p-6 space-y-6">
+      <PageBody>
         {/* ────────── Filter Panel ────────── */}
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm overflow-hidden transition-all duration-200">
+        <Card padding="none" className="overflow-hidden">
           <button
+            type="button"
             onClick={() => setFiltersOpen(o => !o)}
-            className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-[#f9fafb] transition-colors"
+            aria-expanded={filtersOpen}
+            className="w-full flex items-center justify-between gap-3 px-5 py-4 hover:bg-soft transition-colors text-left"
           >
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-[#237a59]" />
-              <span className="font-bold text-[#20283b] text-sm">Filters & Options</span>
-              {hasActiveFilters && (
-                <span className="px-1.5 py-0.5 bg-[#237a59] text-white text-[10px] font-bold rounded">
-                  {paymentMethods.length + paymentStatuses.length + (customer ? 1 : 0) + (minTotal ? 1 : 0) + (maxTotal ? 1 : 0)} ACTIVE
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-lg bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                <Filter className="w-[18px] h-[18px]" />
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[15px] font-semibold text-ink">Filters & options</span>
+                  {hasActiveFilters && <Badge tone="primary" className="tf-fade-in">{activeFilterCount} active</Badge>}
                 </span>
-              )}
-            </div>
-            {filtersOpen ? <ChevronUp className="w-4 h-4 text-[#798397]" /> : <ChevronDown className="w-4 h-4 text-[#798397]" />}
+                <span className="block text-[13px] text-muted mt-0.5 truncate">
+                  {formatDate(fromDate)} – {formatDate(toDate)}
+                </span>
+              </span>
+            </span>
+            <ChevronDown className={cn('w-4 h-4 text-muted shrink-0 transition-transform duration-300', filtersOpen && 'rotate-180')} />
           </button>
 
-          <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${filtersOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+          <div className={cn('grid transition-[grid-template-rows] duration-300 ease-out', filtersOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
             <div className="overflow-hidden">
-              <div className="p-5 border-t border-[#e5e9f0] space-y-5">
+              <div className={cn('p-5 border-t border-line-soft space-y-5 transition-opacity duration-300', filtersOpen ? 'opacity-100' : 'opacity-0')}>
                 {/* Preset row */}
                 <div className="flex flex-wrap gap-2">
                   {PRESETS.map(p => (
-                    <button
-                      key={p.value}
-                      onClick={() => setPreset(p.value)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 ${
-                        preset === p.value
-                          ? 'bg-[#237a59] border-[#237a59] text-white shadow-sm'
-                          : 'bg-white border-[#e5e9f0] text-[#5b6b82] hover:border-[#237a59]/40'
-                      }`}
-                    >
+                    <Chip key={p.value} active={preset === p.value} onClick={() => setPreset(p.value)}>
                       {p.label}
-                    </button>
+                    </Chip>
                   ))}
                 </div>
 
                 {/* Filter grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">From Date</label>
-                    <DatePicker className="w-full" value={fromDate} onChange={v => { setFromDate(v); setPreset('custom'); }} placeholder="From" compact />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">To Date</label>
-                    <DatePicker className="w-full" value={toDate} onChange={v => { setToDate(v); setPreset('custom'); }} placeholder="To" compact />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">Payment Methods</label>
-                    <MultiSelect
-                      values={paymentMethods}
-                      onChange={setPaymentMethods}
-                      options={methodOptions}
-                      placeholder="All methods"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">Payment Status</label>
-                    <MultiSelect
-                      values={paymentStatuses}
-                      onChange={setPaymentStatuses}
-                      options={PAYMENT_STATUS_OPTIONS}
-                      placeholder="All statuses"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">Customer / Invoice</label>
-                    <input
-                      type="text"
-                      value={customer}
-                      onChange={e => setCustomer(e.target.value)}
-                      placeholder="Name, phone or invoice no."
-                      className="w-full px-3 py-2 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder-[#c2cad6] focus:outline-none focus:border-[#237a59] focus:ring-2 focus:ring-[#237a59]/15 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">Min Invoice Total</label>
-                    <input
-                      type="number" min="0" value={minTotal}
-                      onChange={e => setMinTotal(e.target.value)} placeholder="0"
-                      className="w-full px-3 py-2 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder-[#c2cad6] focus:outline-none focus:border-[#237a59] focus:ring-2 focus:ring-[#237a59]/15 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">Max Invoice Total</label>
-                    <input
-                      type="number" min="0" value={maxTotal}
-                      onChange={e => setMaxTotal(e.target.value)} placeholder="No limit"
-                      className="w-full px-3 py-2 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder-[#c2cad6] focus:outline-none focus:border-[#237a59] focus:ring-2 focus:ring-[#237a59]/15 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#98a2b6] uppercase tracking-widest mb-1.5">Group Chart By</label>
-                    <Select
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <Field label="From date">
+                    <DatePicker className="w-full" value={fromDate} onChange={v => { setFromDate(v); setPreset('custom'); }} placeholder="From" />
+                  </Field>
+                  <Field label="To date">
+                    <DatePicker className="w-full" value={toDate} onChange={v => { setToDate(v); setPreset('custom'); }} placeholder="To" />
+                  </Field>
+                  <Field label="Payment methods">
+                    <MultiSelect values={paymentMethods} onChange={setPaymentMethods} options={methodOptions} placeholder="All methods" />
+                  </Field>
+                  <Field label="Payment status">
+                    <MultiSelect values={paymentStatuses} onChange={setPaymentStatuses} options={PAYMENT_STATUS_OPTIONS} placeholder="All statuses" />
+                  </Field>
+                  <Field label="Customer / invoice">
+                    <Input icon={Search} value={customer} onChange={e => setCustomer(e.target.value)} placeholder="Name, phone or invoice no." />
+                  </Field>
+                  <Field label="Min invoice total">
+                    <Input type="number" min="0" prefix="₹" value={minTotal} onChange={e => setMinTotal(e.target.value)} placeholder="0" />
+                  </Field>
+                  <Field label="Max invoice total">
+                    <Input type="number" min="0" prefix="₹" value={maxTotal} onChange={e => setMaxTotal(e.target.value)} placeholder="No limit" />
+                  </Field>
+                  <Field label="Group chart by">
+                    <Segmented
+                      block
                       value={groupBy}
-                      onChange={v => setGroupBy(v as 'day' | 'week' | 'month')}
+                      onChange={v => setGroupBy(v)}
                       options={[
                         { value: 'day', label: 'Day' },
                         { value: 'week', label: 'Week' },
                         { value: 'month', label: 'Month' },
                       ]}
-                      searchable={false}
                     />
-                  </div>
+                  </Field>
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    onClick={resetFilters}
-                    className="flex items-center gap-2 px-4 py-2 bg-white border border-[#e5e9f0] hover:bg-[#f5f7fb] text-[#5b6b82] text-sm font-semibold rounded-lg transition-colors"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Reset
-                  </button>
-                  <button
-                    onClick={runReport}
-                    disabled={loading}
-                    className="flex items-center gap-2 px-6 py-2 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-all disabled:opacity-60 active:scale-[0.98] shadow-sm"
-                  >
-                    {loading ? (
-                      <>
-                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        Generating…
-                      </>
-                    ) : <>Run Report</>}
-                  </button>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <Button variant="ghost" icon={RotateCcw} onClick={resetFilters}>Reset</Button>
+                  <Button icon={Play} onClick={runReport} loading={loading} className="min-w-36">
+                    {loading ? 'Generating…' : 'Run report'}
+                  </Button>
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        </Card>
 
         {/* ────────── Loading skeleton ────────── */}
         {loading && !data && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[...Array(8)].map((_, i) => <div key={i} className="h-24 bg-white rounded-xl border border-[#e5e9f0] animate-pulse" />)}
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+              {[...Array(6)].map((_, i) => <StatCard key={i} label="" value="" loading />)}
+            </div>
+            <Skeleton className="h-80 rounded-2xl" />
           </div>
         )}
 
         {/* ────────── Results ────────── */}
         {data && (
-          <>
+          <div className={cn('space-y-5 tf-fade-in transition-opacity duration-300', loading && 'opacity-60 pointer-events-none')}>
             {/* KPI cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <KPI label="Total Sales" value={money(data.summary.total_sales)} delta={data.comparison.sales_change_pct} />
-              <KPI label="Gross Profit" value={money(data.summary.gross_profit)} delta={data.comparison.profit_change_pct}
-                color={data.summary.gross_profit >= 0 ? 'text-[#16804a]' : 'text-[#b32642]'}
-                sub={`Margin ${(data.summary.gross_margin_pct || 0).toFixed(1)}%`} />
-              <KPI label="Invoices" value={String(data.summary.invoice_count)} delta={data.comparison.invoices_change_pct}
-                sub={`Avg ${money(data.summary.avg_invoice_value)}`} />
-              <KPI label="COGS" value={money(data.summary.total_cogs)} color="text-[#a55b00]" />
-              <KPI label="Collected" value={money(data.summary.total_paid)} color="text-[#16804a]" sub={`Due ${money(data.summary.total_due)}`} />
-              <KPI label="Discount Given" value={money(data.summary.total_discount)} color="text-[#5b6b82]" />
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+              <StatCard label="Total sales" value={money(data.summary.total_sales)} icon={IndianRupee} tone="primary"
+                delta={data.comparison.sales_change_pct} footer="vs previous period" />
+              <StatCard label="Gross profit" icon={TrendingUp} tone="success"
+                value={<span className={data.summary.gross_profit >= 0 ? 'text-success' : 'text-danger'}>{money(data.summary.gross_profit)}</span>}
+                delta={data.comparison.profit_change_pct}
+                footer={`Margin ${(data.summary.gross_margin_pct || 0).toFixed(1)}%`} />
+              <StatCard label="Invoices" value={Number(data.summary.invoice_count).toLocaleString('en-IN')} icon={Receipt} tone="neutral"
+                delta={data.comparison.invoices_change_pct}
+                footer={`Avg ${money(data.summary.avg_invoice_value)}`} />
+              <StatCard label="COGS" value={money(data.summary.total_cogs)} icon={Boxes} tone="neutral" footer="Cost of goods sold" />
+              <StatCard label="Collected" icon={Wallet} tone="success"
+                value={<span className="text-success">{money(data.summary.total_paid)}</span>}
+                footer={<>Due <span className={cn('font-semibold tabular-nums', data.summary.total_due > 0 ? 'text-danger' : 'text-ink-2')}>{money(data.summary.total_due)}</span></>} />
+              <StatCard label="Discount given" value={money(data.summary.total_discount)} icon={Tag} tone="neutral" />
             </div>
 
             {/* Comparison strip */}
-            <div className="bg-linear-to-r from-[#eef5f1] to-[#eef3fa] border border-[#e5e9f0] rounded-xl p-4 text-xs text-[#5b6b82] flex flex-wrap items-center gap-x-6 gap-y-1">
-              <span className="font-bold text-[#20283b]">Compared to previous period:</span>
-              <span>{formatDate(data.comparison.prev_from)} → {formatDate(data.comparison.prev_to)}</span>
-              <span>Sales <strong>{money(data.comparison.prev_sales)}</strong></span>
-              <span>Profit <strong>{money(data.comparison.prev_profit)}</strong></span>
-              <span>Invoices <strong>{data.comparison.prev_invoice_count}</strong></span>
+            <div className="rounded-xl border border-line bg-soft px-4 py-3 text-[13px] text-muted flex flex-wrap items-center gap-x-6 gap-y-1.5">
+              <span className="inline-flex items-center gap-2 font-medium text-ink">
+                <History className="w-4 h-4 text-faint" /> Previous period
+              </span>
+              <span className="text-ink-2">{formatDate(data.comparison.prev_from)} – {formatDate(data.comparison.prev_to)}</span>
+              <span>Sales <span className="font-semibold text-ink tabular-nums">{money(data.comparison.prev_sales)}</span></span>
+              <span>Profit <span className="font-semibold text-ink tabular-nums">{money(data.comparison.prev_profit)}</span></span>
+              <span>Invoices <span className="font-semibold text-ink tabular-nums">{data.comparison.prev_invoice_count}</span></span>
             </div>
 
-            {/* Trend chart */}
+            {/* Trend chart + sales breakdown */}
+            <div className="grid lg:grid-cols-3 gap-5">
             {chartData.length > 0 && (
-              <Section
-                title={`Sales & Profit Trend (${groupBy === 'day' ? 'Daily' : groupBy === 'week' ? 'Weekly' : 'Monthly'})`}
-                icon={BarChart3}
-                right={
-                  <div className="flex rounded-lg border border-[#e5e9f0] overflow-hidden">
-                    <button onClick={() => setChartType('bar')}
-                      className={`px-3 py-1 text-xs font-semibold transition-colors ${chartType === 'bar' ? 'bg-[#237a59] text-white' : 'bg-white text-[#5b6b82] hover:bg-[#f5f7fb]'}`}>
-                      Bars
-                    </button>
-                    <button onClick={() => setChartType('line')}
-                      className={`px-3 py-1 text-xs font-semibold transition-colors ${chartType === 'line' ? 'bg-[#237a59] text-white' : 'bg-white text-[#5b6b82] hover:bg-[#f5f7fb]'}`}>
-                      Lines
-                    </button>
-                  </div>
-                }
-              >
-                <ResponsiveContainer width="100%" height={280}>
-                  {chartType === 'bar' ? (
-                    <BarChart data={chartData} margin={{ top: 0, right: 10, left: -10, bottom: 0 }} barCategoryGap="30%">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip formatter={(v) => money(Number(v))} />
-                      <Legend />
-                      <Bar dataKey="sales" name="Sales" fill="#237a59" radius={[3, 3, 0, 0]} maxBarSize={50} />
-                      <Bar dataKey="profit" name="Gross Profit" fill="#3479e6" radius={[3, 3, 0, 0]} maxBarSize={50} />
-                    </BarChart>
-                  ) : (
-                    <LineChart data={chartData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#237a59" stopOpacity={0.18} />
-                          <stop offset="100%" stopColor="#237a59" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="profitFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#3479e6" stopOpacity={0.18} />
-                          <stop offset="100%" stopColor="#3479e6" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} tickMargin={6} axisLine={{ stroke: '#e5e9f0' }} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} width={60} tickFormatter={(v) => money(Number(v))} />
-                      <Tooltip
-                        formatter={(v) => money(Number(v))}
-                        contentStyle={{ borderRadius: 8, border: '1px solid #e5e9f0', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontSize: 12 }}
-                        cursor={{ stroke: '#c2cad6', strokeDasharray: '3 3' }}
-                      />
-                      <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} iconType="circle" />
-                      <Line
-                        type="monotone"
-                        dataKey="sales"
-                        name="Sales"
-                        stroke="#237a59"
-                        strokeWidth={2.5}
-                        fill="url(#salesFill)"
-                        dot={{ r: 4, fill: '#fff', stroke: '#237a59', strokeWidth: 2 }}
-                        activeDot={{ r: 6, fill: '#237a59', stroke: '#fff', strokeWidth: 2 }}
-                        isAnimationActive
-                        animationDuration={500}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="profit"
-                        name="Gross Profit"
-                        stroke="#3479e6"
-                        strokeWidth={2.5}
-                        fill="url(#profitFill)"
-                        dot={{ r: 4, fill: '#fff', stroke: '#3479e6', strokeWidth: 2 }}
-                        activeDot={{ r: 6, fill: '#3479e6', stroke: '#fff', strokeWidth: 2 }}
-                        isAnimationActive
-                        animationDuration={500}
-                      />
-                    </LineChart>
+              <Card className="min-w-0 lg:col-span-2">
+                <CardHeader
+                  title="Sales & profit trend"
+                  description={`${groupLabel} totals for the selected range`}
+                  actions={
+                    <Segmented
+                      size="sm"
+                      value={chartKind}
+                      onChange={setChartType}
+                      options={[{ value: 'bar', label: 'Bar', icon: ChartColumn }, { value: 'line', label: 'Line', icon: ChartLine }, { value: 'area', label: 'Area', icon: ChartArea }]}
+                    />
+                  }
+                />
+                <div key={chartKind} className="tf-fade-in">
+                  {chartData.length === 1 && chartType !== 'bar' && (
+                    <p className="-mt-2 mb-3 text-xs text-muted">Only one period in this range — showing bars. Pick a wider range to see a line.</p>
                   )}
-                </ResponsiveContainer>
-              </Section>
+                  <ResponsiveContainer width="100%" height={300}>
+                    {chartKind === 'bar' ? (
+                      <BarChart data={chartData} margin={{ top: 8, right: 8, left: -4, bottom: 0 }} barCategoryGap="24%" barGap={3}>
+                        <CartesianGrid {...chartStyle.grid} />
+                        <XAxis dataKey="label" {...axisProps} minTickGap={12} />
+                        <YAxis {...axisProps} width={52} tickFormatter={v => compactMoney(Number(v))} />
+                        <Tooltip cursor={{ fill: theme.subtle }} content={(p) => <ChartTooltip {...(p as object)} />} />
+                        {prevAvg != null && (
+                          <ReferenceLine y={prevAvg} stroke={theme.faint} strokeDasharray="5 5"
+                            label={{ value: 'Prev. period avg', position: 'insideTopRight', fill: theme.muted, fontSize: 11 }} />
+                        )}
+                        <Bar dataKey="sales" name="Sales" fill={theme.primary} radius={[6, 6, 0, 0]} maxBarSize={chartData.length < 2 ? 72 : 32} animationDuration={700} />
+                        <Bar dataKey="profit" name="Gross profit" fill={theme.profit} radius={[6, 6, 0, 0]} maxBarSize={chartData.length < 2 ? 72 : 32} animationDuration={700} />
+                      </BarChart>
+                    ) : (
+                      <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -4, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="rpSalesFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={theme.primary} stopOpacity={0.24} />
+                            <stop offset="100%" stopColor={theme.primary} stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid {...chartStyle.grid} />
+                        <XAxis dataKey="label" {...axisProps} minTickGap={16} />
+                        <YAxis {...axisProps} width={52} tickFormatter={v => compactMoney(Number(v))} />
+                        <Tooltip
+                          cursor={{ stroke: theme.lineStrong, strokeDasharray: '4 4' }}
+                          content={(p) => <ChartTooltip {...(p as object)} colors={{ sales: theme.primary, profit: theme.profit }} />}
+                        />
+                        {prevAvg != null && (
+                          <ReferenceLine y={prevAvg} stroke={theme.faint} strokeDasharray="5 5"
+                            label={{ value: 'Prev. period avg', position: 'insideTopRight', fill: theme.muted, fontSize: 11 }} />
+                        )}
+                        <Area
+                          type="monotone" dataKey="sales" name="Sales"
+                          stroke={theme.primary} strokeWidth={2.5} fill={chartKind === 'area' ? "url(#rpSalesFill)" : "none"}
+                          dot={chartKind === 'line' && chartData.length <= 14 ? { r: 3.5, fill: theme.surface, stroke: theme.primary, strokeWidth: 2 } : false} activeDot={{ r: 5, fill: theme.primary, stroke: theme.surface, strokeWidth: 2 }}
+                          animationDuration={700}
+                        />
+                        <Area
+                          type="monotone" dataKey="profit" name="Gross profit"
+                          stroke={theme.profit} strokeWidth={2} fill="none"
+                          dot={chartKind === 'line' && chartData.length <= 14 ? { r: 3.5, fill: theme.surface, stroke: theme.profit, strokeWidth: 2 } : false} activeDot={{ r: 5, fill: theme.profit, stroke: theme.surface, strokeWidth: 2 }}
+                          animationDuration={700}
+                        />
+                      </AreaChart>
+                    )}
+                  </ResponsiveContainer>
+                  <div className="mt-3 flex items-center gap-4 flex-wrap text-xs text-muted">
+                    <LegendDot color={theme.primary} label="Sales" />
+                    <LegendDot color={theme.profit} label="Gross profit" />
+                    {prevAvg != null && <LegendDot dashed color={theme.faint} label="Previous period (avg)" />}
+                  </div>
+                </div>
+              </Card>
             )}
 
             {/* Sales breakdown donut */}
-            <Section title="Sales Breakdown" icon={PieIcon}>
+            <Card className={cn('min-w-0', chartData.length === 0 && 'lg:col-span-3')}>
+              <CardHeader title="Sales breakdown" description="Cost of goods vs gross profit" />
               {data.summary.total_sales === 0 ? (
-                <div className="h-40 flex items-center justify-center text-[#798397] text-sm">No data</div>
+                <EmptyState icon={PieIcon} title="No data" compact />
               ) : (
-                <ResponsiveContainer width="100%" height={220}>
-                  <PieChart>
-                    <Pie data={salesDonut} cx="50%" cy="50%" innerRadius={60} outerRadius={95} dataKey="value">
-                      {salesDonut.map((e, i) => <Cell key={i} fill={e.color} />)}
-                    </Pie>
-                    <Tooltip formatter={(v) => money(Number(v))} />
-                    <Legend />
-                  </PieChart>
-                </ResponsiveContainer>
+                <>
+                  <DonutChart stacked={chartData.length > 0} size={176} centerLabel="Sales" data={salesDonut} />
+                  <div className="mt-5 pt-4 border-t border-line-soft flex items-center justify-between text-[13px]">
+                    <span className="text-muted">Gross margin</span>
+                    <span className={cn('font-semibold tabular-nums', data.summary.gross_profit >= 0 ? 'text-success' : 'text-danger')}>
+                      {(data.summary.gross_margin_pct || 0).toFixed(1)}%
+                    </span>
+                  </div>
+                </>
               )}
-            </Section>
+            </Card>
+            </div>
 
             {/* Payment Method + Status */}
-            <div className="grid lg:grid-cols-2 gap-6">
-              <Section title="Payment Method Breakdown" icon={CreditCard}>
+            <div className="grid lg:grid-cols-2 gap-5">
+              <Card className="min-w-0">
+                <CardHeader title="Payment methods" description="Share of total sales" />
                 {data.payment_wise?.length === 0 ? (
-                  <p className="text-sm text-[#798397]">No data</p>
+                  <EmptyState icon={CreditCard} title="No data" compact />
                 ) : (
-                  <div className="space-y-2">
-                    {data.payment_wise.map((pw, i) => {
-                      const pct = data.summary.total_sales > 0 ? (pw.total / data.summary.total_sales) * 100 : 0;
-                      return (
-                        <div key={i} className="p-3 bg-[#f9fafb] rounded-lg border border-[#e5e9f0]">
-                          <div className="flex items-center justify-between mb-2">
-                            <div>
-                              <p className="text-sm font-bold text-[#20283b] capitalize">{pw.payment_method}</p>
-                              <p className="text-xs text-[#798397]">{pw.count} txn · {pct.toFixed(1)}%</p>
-                            </div>
-                            <span className="text-base font-black text-[#20283b]">{money(pw.total)}</span>
-                          </div>
-                          <div className="h-1.5 bg-[#e5e9f0] rounded-full overflow-hidden">
-                            <div className="h-full bg-[#237a59] rounded-full transition-all duration-500"
-                              style={{ width: `${Math.min(100, pct)}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <DonutChart
+                    size={168}
+                    centerLabel="Total"
+                    data={data.payment_wise.map(pw => ({ name: `${pw.payment_method} · ${pw.count} txn`, value: Number(pw.total) || 0 }))}
+                  />
                 )}
-              </Section>
+              </Card>
 
-              <Section title="Payment Status Breakdown" icon={Receipt}>
+              <Card className="min-w-0">
+                <CardHeader title="Payment status" description="Invoices by payment state" />
                 {data.status_wise?.length === 0 ? (
-                  <p className="text-sm text-[#798397]">No data</p>
+                  <EmptyState icon={Receipt} title="No data" compact />
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-4">
                     {data.status_wise.map((sw, i) => {
-                      const colors: Record<string, string> = {
-                        paid: 'bg-[#e6f5eb] text-[#16804a]',
-                        partial: 'bg-[#fff8e8] text-[#a55b00]',
-                        due: 'bg-[#fff0f1] text-[#b32642]',
-                      };
+                      const share = data.summary.total_sales > 0 ? (sw.total / data.summary.total_sales) * 100 : 0;
+                      const bar = sw.payment_status === 'paid' ? 'bg-success' : sw.payment_status === 'partial' ? 'bg-warning' : sw.payment_status === 'due' ? 'bg-danger' : 'bg-faint';
                       return (
-                        <div key={i} className="flex items-center justify-between p-3 bg-[#f9fafb] rounded-lg border border-[#e5e9f0]">
-                          <div className="flex items-center gap-3">
-                            <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${colors[sw.payment_status] || 'bg-[#f0f2f5] text-[#798397]'}`}>
-                              {sw.payment_status}
-                            </span>
-                            <span className="text-xs text-[#798397]">{sw.count} invoice{sw.count !== 1 ? 's' : ''}</span>
+                        <div key={i}>
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <StatusBadge status={sw.payment_status} />
+                              <span className="text-xs text-muted tabular-nums">{sw.count} invoice{sw.count !== 1 ? 's' : ''}</span>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-sm font-semibold text-ink tabular-nums">{money(sw.total)}</span>
+                              {sw.due_amount > 0 && (
+                                <span className="ml-2 text-xs text-danger font-medium tabular-nums">Due {money(sw.due_amount)}</span>
+                              )}
+                            </div>
                           </div>
-                          <div className="text-right">
-                            <p className="text-base font-black text-[#20283b]">{money(sw.total)}</p>
-                            {sw.due_amount > 0 && (
-                              <p className="text-xs text-[#b32642] font-semibold">Due: {money(sw.due_amount)}</p>
-                            )}
+                          <div className="h-2 mt-2 bg-subtle rounded-full overflow-hidden">
+                            <div className={cn('h-full rounded-full transition-all duration-700 ease-out', bar)} style={{ width: `${Math.min(100, share)}%` }} />
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 )}
-              </Section>
+              </Card>
             </div>
 
             {/* Best Sellers + Category */}
-            <div className="grid lg:grid-cols-2 gap-6">
-              <Section title="Best Sellers (Top 50)" icon={Package}>
+            <div className="grid lg:grid-cols-2 gap-5">
+              <Card padding="none" className="min-w-0">
+                <CardHeader bordered title="Best sellers" description="Top 50 by units sold" />
                 {data.best_selling?.length === 0 ? (
-                  <p className="text-sm text-[#798397]">No data</p>
+                  <EmptyState icon={Package} title="No data" compact />
                 ) : (
-                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="sticky top-0 bg-[#f5f7fb] z-10">
-                        <tr className="border-b border-[#e5e9f0]">
-                          {['Product', 'Size', 'Qty', 'Revenue', 'Profit'].map(h => (
-                            <th key={h} className="px-3 py-2 text-left text-[11px] font-bold text-[#798397] uppercase whitespace-nowrap">{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#f0f2f5]">
+                  <>
+                    <div className="px-5 pt-4 tf-fade-in">
+                      <ResponsiveContainer width="100%" height={180}>
+                        <BarChart data={topSellerChart} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                          <CartesianGrid {...chartStyle.grid} />
+                          <XAxis dataKey="label" {...axisProps} interval={0} tick={false} height={4} />
+                          <YAxis {...axisProps} width={44} allowDecimals={false} />
+                          <Tooltip
+                            cursor={{ fill: theme.subtle }}
+                            content={(p) => <ChartTooltip {...(p as object)} format={n => `${n} units`} />}
+                          />
+                          <Bar dataKey="units" name="Units sold" fill={theme.primary} radius={[6, 6, 0, 0]} maxBarSize={32} animationDuration={700} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                      <p className="text-xs text-muted text-center mt-1 mb-3">Top {topSellerChart.length} products · hover a bar for details</p>
+                    </div>
+                    <div className="max-h-96 overflow-y-auto rounded-b-2xl border-t border-line-soft">
+                    <TableWrap flush>
+                      <THead sticky>
+                        <Th>Product</Th>
+                        <Th>Size</Th>
+                        <Th align="right">Qty</Th>
+                        <Th align="right">Revenue</Th>
+                        <Th align="right">Profit</Th>
+                      </THead>
+                      <TBody>
                         {data.best_selling.map((p, i) => (
-                          <tr key={i} className="hover:bg-[#f9fafb]">
-                            <td className="px-3 py-2.5">
-                              <p className="font-semibold text-[#20283b] truncate max-w-40">{p.name}</p>
-                              <p className="text-[11px] text-[#798397] font-mono">{p.sku}</p>
-                            </td>
-                            <td className="px-3 py-2.5 text-[#798397]">{p.size || '—'}</td>
-                            <td className="px-3 py-2.5 font-bold text-[#20283b]">{Number(p.units_sold)}</td>
-                            <td className="px-3 py-2.5 font-semibold text-[#237a59]">{money(p.revenue)}</td>
-                            <td className="px-3 py-2.5 font-semibold text-[#3479e6]">{money(p.profit)}</td>
-                          </tr>
+                          <Tr key={i}>
+                            <Td>
+                              <p className="font-medium text-ink truncate max-w-40">{p.name}</p>
+                              <p className="text-xs text-muted font-mono">{p.sku}</p>
+                            </Td>
+                            <Td className="text-muted">{p.size || '—'}</Td>
+                            <Td align="right" className="font-semibold text-ink tabular-nums">{Number(p.units_sold)}</Td>
+                            <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(p.revenue)}</Td>
+                            <Td align="right" className="font-medium text-success tabular-nums whitespace-nowrap">{money(p.profit)}</Td>
+                          </Tr>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      </TBody>
+                    </TableWrap>
+                    </div>
+                  </>
                 )}
-              </Section>
+              </Card>
 
-              <Section title="Category-wise Sales" icon={Package}>
+              <Card className="min-w-0">
+                <CardHeader title="Category-wise sales" description="Revenue share by category" />
                 {data.category_wise?.length === 0 ? (
-                  <p className="text-sm text-[#798397]">No data</p>
+                  <EmptyState icon={Boxes} title="No data" compact />
                 ) : (
-                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                  <div className="divide-y divide-line-soft max-h-96 overflow-y-auto pr-1">
                     {data.category_wise.map((c, i) => {
                       const pct = data.summary.total_sales > 0 ? (c.revenue / data.summary.total_sales) * 100 : 0;
                       return (
-                        <div key={i} className="p-3 bg-[#f9fafb] rounded-lg border border-[#e5e9f0]">
-                          <div className="flex items-center justify-between mb-2">
-                            <div>
-                              <p className="text-sm font-bold text-[#20283b]">{c.category}</p>
-                              <p className="text-xs text-[#798397]">{Number(c.units_sold)} units · profit {money(c.profit)}</p>
-                            </div>
-                            <div className="text-right">
-                              <p className="text-sm font-black text-[#20283b]">{money(c.revenue)}</p>
-                              <p className="text-xs text-[#798397]">{pct.toFixed(1)}%</p>
-                            </div>
-                          </div>
-                          <div className="h-1.5 bg-[#e5e9f0] rounded-full overflow-hidden">
-                            <div className="h-full bg-[#3479e6] rounded-full transition-all duration-500"
-                              style={{ width: `${Math.min(100, pct)}%` }} />
-                          </div>
-                        </div>
+                        <ShareRow
+                          key={i}
+                          title={c.category}
+                          meta={<>{Number(c.units_sold)} units · profit {money(c.profit)}</>}
+                          value={money(c.revenue)}
+                          sub={`${pct.toFixed(1)}%`}
+                          pct={pct}
+                        />
                       );
                     })}
                   </div>
                 )}
-              </Section>
+              </Card>
             </div>
 
             {/* Top customers */}
             {data.top_customers?.length > 0 && (
-              <Section title={`Top Customers (${data.top_customers.length})`} icon={Users}>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0]">
-                        {['Customer', 'Phone', 'Invoices', 'Spent', 'Profit'].map(h => (
-                          <th key={h} className="px-3 py-2 text-left text-[11px] font-bold text-[#798397] uppercase whitespace-nowrap">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f0f2f5]">
-                      {data.top_customers.map((c, i) => (
-                        <tr key={i} className="hover:bg-[#f9fafb]">
-                          <td className="px-3 py-2.5 font-semibold text-[#20283b]">{c.customer_name || '—'}</td>
-                          <td className="px-3 py-2.5 text-[#798397] font-mono text-xs">{c.customer_phone || '—'}</td>
-                          <td className="px-3 py-2.5 text-[#20283b]">{Number(c.invoice_count)}</td>
-                          <td className="px-3 py-2.5 font-bold text-[#237a59]">{money(c.total_spent)}</td>
-                          <td className="px-3 py-2.5 font-semibold text-[#3479e6]">{money(c.total_profit)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Section>
+              <Card padding="none">
+                <CardHeader bordered title="Top customers" description={`${data.top_customers.length} customers by amount spent`} />
+                <TableWrap flush>
+                  <THead>
+                    <Th>Customer</Th>
+                    <Th>Phone</Th>
+                    <Th align="right">Invoices</Th>
+                    <Th align="right">Spent</Th>
+                    <Th align="right">Profit</Th>
+                  </THead>
+                  <TBody>
+                    {data.top_customers.map((c, i) => (
+                      <Tr key={i}>
+                        <Td className="font-medium text-ink whitespace-nowrap">{c.customer_name || '—'}</Td>
+                        <Td className="text-muted font-mono text-xs whitespace-nowrap">{c.customer_phone || '—'}</Td>
+                        <Td align="right" className="tabular-nums">{Number(c.invoice_count)}</Td>
+                        <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(c.total_spent)}</Td>
+                        <Td align="right" className="font-medium text-success tabular-nums whitespace-nowrap">{money(c.total_profit)}</Td>
+                      </Tr>
+                    ))}
+                  </TBody>
+                </TableWrap>
+              </Card>
             )}
 
             {/* Invoices */}
             {sortedInvoices.length > 0 && (
-              <Section
-                title={`Invoice List (${sortedInvoices.length})`}
-                icon={Calendar}
-                right={
-                  <div className="w-44">
-                    <Select
-                      value={sortBy}
-                      onChange={setSortBy}
-                      options={SORT_FIELDS}
-                      searchable={false}
-                    />
-                  </div>
-                }
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0]">
-                        {['Invoice', 'Date', 'Customer', 'Items', 'Total', 'Paid', 'Due', 'Profit', 'Method', 'Status'].map(h => (
-                          <th key={h} className="px-3 py-2 text-left text-[11px] font-bold text-[#798397] uppercase whitespace-nowrap">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f0f2f5]">
-                      {sortedInvoices.map(inv => (
-                        <tr key={inv.id} className="hover:bg-[#f9fafb] transition-colors">
-                          <td className="px-3 py-2.5 font-mono text-xs font-semibold text-[#3479e6]">{inv.invoice_no}</td>
-                          <td className="px-3 py-2.5 text-[#798397] whitespace-nowrap">{formatDate(inv.date)}</td>
-                          <td className="px-3 py-2.5 text-[#20283b]">
-                            <p className="font-semibold truncate max-w-40">{inv.customer_name || 'Walk-in'}</p>
-                            {inv.customer_phone && <p className="text-[11px] text-[#798397] font-mono">{inv.customer_phone}</p>}
-                          </td>
-                          <td className="px-3 py-2.5 text-[#5b6b82]">{inv.items?.length ?? 0}</td>
-                          <td className="px-3 py-2.5 font-semibold text-[#20283b]">{money(inv.total)}</td>
-                          <td className="px-3 py-2.5 text-[#16804a]">{money(inv.amount_paid)}</td>
-                          <td className="px-3 py-2.5 text-[#b32642]">{money(inv.amount_due)}</td>
-                          <td className="px-3 py-2.5 font-semibold text-[#237a59]">{money(inv.gross_profit)}</td>
-                          <td className="px-3 py-2.5 text-[#798397] capitalize">{inv.payment_method}</td>
-                          <td className="px-3 py-2.5">
-                            <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
-                              inv.payment_status === 'paid' ? 'bg-[#e6f5eb] text-[#16804a]' :
-                              inv.payment_status === 'partial' ? 'bg-[#fff8e8] text-[#a55b00]' :
-                              'bg-[#fff0f1] text-[#b32642]'
-                            }`}>{inv.payment_status.toUpperCase()}</span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Section>
+              <Card padding="none">
+                <CardHeader
+                  bordered
+                  title="Invoice list"
+                  description={`${sortedInvoices.length} invoice${sortedInvoices.length !== 1 ? 's' : ''} in range`}
+                  actions={
+                    <div className="w-44">
+                      <Select value={sortBy} onChange={setSortBy} options={SORT_FIELDS} searchable={false} compact />
+                    </div>
+                  }
+                />
+                <TableWrap flush>
+                  <THead>
+                    <Th>Invoice</Th>
+                    <Th>Date</Th>
+                    <Th>Customer</Th>
+                    <Th align="right">Items</Th>
+                    <Th align="right">Total</Th>
+                    <Th align="right">Paid</Th>
+                    <Th align="right">Due</Th>
+                    <Th align="right">Profit</Th>
+                    <Th>Method</Th>
+                    <Th>Status</Th>
+                  </THead>
+                  <TBody>
+                    {sortedInvoices.map(inv => (
+                      <Tr key={inv.id}>
+                        <Td className="font-mono text-xs font-semibold text-primary whitespace-nowrap">{inv.invoice_no}</Td>
+                        <Td className="text-muted whitespace-nowrap">{formatDate(inv.date)}</Td>
+                        <Td>
+                          <p className="font-medium text-ink truncate max-w-40">{inv.customer_name || 'Walk-in'}</p>
+                          {inv.customer_phone && <p className="text-xs text-muted font-mono">{inv.customer_phone}</p>}
+                        </Td>
+                        <Td align="right" className="tabular-nums">{inv.items?.length ?? 0}</Td>
+                        <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(inv.total)}</Td>
+                        <Td align="right" className="text-success tabular-nums whitespace-nowrap">{money(inv.amount_paid)}</Td>
+                        <Td align="right" className={cn('tabular-nums whitespace-nowrap', Number(inv.amount_due) > 0 ? 'text-danger' : 'text-muted')}>{money(inv.amount_due)}</Td>
+                        <Td align="right" className="font-medium text-ink tabular-nums whitespace-nowrap">{money(inv.gross_profit)}</Td>
+                        <Td className="text-muted capitalize">{inv.payment_method}</Td>
+                        <Td><StatusBadge status={inv.payment_status} /></Td>
+                      </Tr>
+                    ))}
+                  </TBody>
+                </TableWrap>
+              </Card>
             )}
 
             {sortedInvoices.length === 0 && !loading && (
-              <div className="py-16 text-center text-[#798397] bg-white rounded-xl border border-[#e5e9f0]">
-                <TrendingUp className="w-12 h-12 mx-auto mb-4 opacity-20" />
-                <p className="text-sm font-semibold">No invoices match the current filters</p>
-                <p className="text-xs mt-1 opacity-70">Try widening the date range or clearing filters</p>
-              </div>
+              <Card>
+                <EmptyState
+                  icon={TrendingUp}
+                  title="No invoices match the current filters"
+                  description="Try widening the date range or clearing filters."
+                  action={hasActiveFilters ? <Button variant="secondary" size="sm" icon={RotateCcw} onClick={resetFilters}>Reset filters</Button> : undefined}
+                />
+              </Card>
             )}
-          </>
+          </div>
         )}
-      </div>
+      </PageBody>
     </div>
+  );
+}
+
+function LegendDot({ color, label, dashed }: { color: string; label: string; dashed?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {dashed
+        ? <span className="w-4 border-t-2 border-dashed" style={{ borderColor: color }} />
+        : <span className="w-2.5 h-2.5 rounded-full" style={{ background: color }} />}
+      {label}
+    </span>
   );
 }

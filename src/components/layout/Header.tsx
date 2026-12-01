@@ -1,11 +1,16 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, LogOut, Search, Camera, Loader2, User as UserIcon, X } from 'lucide-react';
+import { ChevronDown, CornerDownLeft, LogOut, Search, Camera, Loader2, User as UserIcon, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAuthStore } from '../../store/authStore';
+import { cn } from '../../lib/utils';
 import Modal from '../ui/Modal';
+import Button from '../ui/Button';
+import Input from '../ui/Input';
+import Field from '../ui/Field';
 import { showToast } from '../ui/Toast';
+import { NAV_ITEMS } from './nav';
 
 interface ProfileData {
   shopName: string;
@@ -24,9 +29,101 @@ function initials(name: string) {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
-const inputCls =
-  'w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder:text-[#c2cad6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]';
-const labelCls = 'block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5';
+function Avatar({ src, name, size = 'md' }: { src?: string; name: string; size?: 'sm' | 'md' | 'lg' }) {
+  const s = { sm: 'w-8 h-8 text-xs', md: 'w-10 h-10 text-sm', lg: 'w-24 h-24 text-2xl' }[size];
+  return src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" className={cn(s, 'rounded-full object-cover ring-1 ring-line')} />
+  ) : (
+    <span className={cn(s, 'rounded-full bg-primary-soft text-primary font-bold flex items-center justify-center ring-1 ring-primary-line')}>
+      {initials(name)}
+    </span>
+  );
+}
+
+/** Jump to any page by typing its name. Ctrl/⌘+K focuses it. */
+function QuickJump() {
+  const router = useRouter();
+  const [q, setQ] = useState('');
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const results = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return NAV_ITEMS;
+    return NAV_ITEMS.filter(i => `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(s));
+  }, [q]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  function go(href: string) {
+    router.push(href);
+    setQ('');
+    inputRef.current?.blur();
+  }
+
+  function onKey(e: React.KeyboardEvent) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => Math.min(i + 1, results.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(i - 1, 0)); }
+    else if (e.key === 'Enter' && results[active]) { e.preventDefault(); go(results[active].href); }
+    else if (e.key === 'Escape') { inputRef.current?.blur(); }
+  }
+
+  return (
+    <div className="relative w-full max-w-md">
+      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-faint pointer-events-none" />
+      <input
+        ref={inputRef}
+        value={q}
+        onChange={e => { setQ(e.target.value); setActive(0); }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setTimeout(() => setFocused(false), 120)}
+        onKeyDown={onKey}
+        placeholder="Jump to a page…"
+        className={cn(
+          'w-full h-10 pl-9 pr-16 rounded-xl text-sm text-ink placeholder:text-faint border focus:outline-none',
+          focused ? 'bg-surface border-primary ring-[3px] ring-primary/15' : 'bg-subtle border-transparent hover:border-line',
+        )}
+      />
+      <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 hidden md:inline-flex items-center gap-0.5 px-1.5 h-5 rounded-md border border-line bg-surface text-[10px] font-semibold text-muted pointer-events-none">
+        Ctrl K
+      </kbd>
+      {focused && (
+        <div className="absolute left-0 right-0 top-full mt-2 z-[60] rounded-xl bg-surface border border-line shadow-pop p-1.5 tf-drop-in max-h-80 overflow-y-auto">
+          {results.length === 0 ? (
+            <p className="px-3 py-4 text-center text-[13px] text-muted">No page matches “{q}”</p>
+          ) : results.map((r, i) => {
+            const Icon = r.icon;
+            return (
+              <button
+                key={r.href}
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => go(r.href)}
+                className={cn('w-full flex items-center gap-3 px-3 h-9 rounded-lg text-sm text-left', i === active ? 'bg-subtle text-ink' : 'text-ink-2')}
+              >
+                <Icon className={cn('w-4 h-4', i === active ? 'text-primary' : 'text-faint')} />
+                <span className="flex-1">{r.label}</span>
+                {i === active && <CornerDownLeft className="w-3.5 h-3.5 text-faint" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Header() {
   const router = useRouter();
@@ -34,7 +131,6 @@ export default function Header() {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -124,8 +220,8 @@ export default function Header() {
     e.target.value = '';
   }
 
-  async function saveProfile(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveProfile(e?: React.FormEvent) {
+    e?.preventDefault();
     if (!form.name.trim()) { showToast('Name is required', 'error'); return; }
     setSaving(true);
     try {
@@ -136,12 +232,7 @@ export default function Header() {
       if (profileRes?.error) { showToast(profileRes.error.message || 'Failed to update profile', 'error'); return; }
       if (brandingRes?.error) { showToast(brandingRes.error.message || 'Failed to update shop', 'error'); return; }
 
-      setProfile(p => p ? {
-        ...p,
-        name: form.name.trim(),
-        shopName: form.shopName.trim(),
-        profilePic: form.profilePic,
-      } : p);
+      setProfile(p => p ? { ...p, name: form.name.trim(), shopName: form.shopName.trim(), profilePic: form.profilePic } : p);
       showToast('Profile updated');
       setProfileOpen(false);
     } catch {
@@ -151,183 +242,114 @@ export default function Header() {
     }
   }
 
-  const avatarEl = profilePic ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={profilePic} alt="" className="w-9 h-9 rounded-full object-cover" />
-  ) : (
-    <span className="w-9 h-9 rounded-full bg-[#eef0f4] text-[#798397] flex items-center justify-center">
-      <UserIcon className="w-5 h-5" />
-    </span>
-  );
-
   return (
     <>
-      <header className="hidden lg:flex shrink-0 z-50 h-16 items-center justify-between px-6 bg-white">
-        {/* left: search */}
-        <div className="flex items-center flex-1 min-w-0">
-          <div className={`relative flex items-center max-w-md w-full transition-all duration-200 ${searchFocused ? 'max-w-lg' : ''}`}>
-            <Search className="absolute left-3.5 w-4 h-4 text-[#98a2b6] pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search anything..." style={{ fontSize: '15px' }}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setSearchFocused(false)}
-              className={`w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#f3f5f8] text-sm text-[#20283b] placeholder-[#98a2b6] border transition-all duration-200 focus:outline-none ${
-                searchFocused
-                  ? 'border-[#237a59]/30 bg-white ring-2 ring-[#237a59]/10 shadow-sm'
-                  : 'border-transparent hover:bg-[#eef0f4]'
-              }`}
-            />
-          </div>
-        </div>
+      <header className="tf-no-print hidden lg:flex sticky top-0 z-40 h-16 items-center justify-between gap-4 px-8 bg-canvas/85 backdrop-blur border-b border-line">
+        <QuickJump />
 
-        {/* right: profile */}
-        <div className="flex items-center ml-4">
-          <div ref={wrapRef} className="relative">
-            <button
-              type="button"
-              onClick={() => (open ? hide() : show())}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              className={`flex items-center gap-3 pl-1.5 pr-2.5 py-1.5 rounded-xl transition-all duration-200 active:scale-[.98] ${
-                open ? 'bg-[#f1faf5]' : 'hover:bg-[#f3f5f8]'
-              }`}
+        <div ref={wrapRef} className="relative">
+          <button
+            type="button"
+            onClick={() => (open ? hide() : show())}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            className={cn('flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl active:scale-[.98]', open ? 'bg-surface ring-1 ring-line' : 'hover:bg-surface')}
+          >
+            <Avatar src={profilePic} name={name} size="sm" />
+            <span className="text-left leading-tight hidden xl:block">
+              <span className="block text-[13px] font-semibold text-ink max-w-[160px] truncate">{name}</span>
+              <span className="block text-[11px] text-muted capitalize">{role || 'Owner'}</span>
+            </span>
+            <ChevronDown className={cn('w-4 h-4 text-faint transition-transform duration-300', open && 'rotate-180 text-primary')} />
+          </button>
+
+          {mounted && (
+            <div
+              role="menu"
+              className={cn(
+                'absolute right-0 top-full mt-2 w-72 z-[60] rounded-2xl bg-surface border border-line shadow-pop overflow-hidden origin-top-right',
+                open ? 'tf-drop-in' : 'tf-drop-out',
+              )}
             >
-              {avatarEl}
-              <span className="text-left leading-tight hidden xl:block">
-                <span className="block text-[15px] font-semibold text-[#20283b] max-w-[160px] truncate">{name}</span>
-                <span className="block text-xs text-[#98a2b6] capitalize">{role || 'Owner'}</span>
-              </span>
-              <ChevronDown className={`w-4 h-4 text-[#98a2b6] transition-transform duration-300 ${open ? 'rotate-180 text-[#237a59]' : ''}`} />
-            </button>
-
-            {mounted && (
-              <div
-                role="menu"
-                className={`absolute right-0 top-full mt-2 w-72 z-[60] rounded-2xl bg-white border border-[#e5e9f0] shadow-2xl shadow-black/12 overflow-hidden origin-top-right ${
-                  open ? 'tf-drop-in' : 'tf-drop-out'
-                }`}
-              >
+              <div className="flex items-center gap-3 p-4 border-b border-line-soft">
+                <Avatar src={profilePic} name={name} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-ink truncate">{name}</p>
+                  <p className="text-xs text-muted truncate">{email}</p>
+                  <p className="text-[11px] font-medium text-primary mt-0.5 truncate">{shopName}</p>
+                </div>
+              </div>
+              <div className="p-1.5">
                 <button
                   type="button"
                   role="menuitem"
                   onClick={openProfile}
-                  className="w-full flex items-center gap-3 p-4 bg-[#f9fafc] border-b border-[#eef1f6] hover:bg-[#eef6f2] transition-colors text-left"
+                  className="w-full flex items-center gap-3 px-3 h-9 rounded-lg text-sm text-ink-2 hover:bg-subtle hover:text-ink"
                 >
-                  {profilePic ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={profilePic} alt="" className="w-11 h-11 rounded-full object-cover shadow-md" />
-                  ) : (
-                    <span className="w-11 h-11 rounded-full bg-gradient-to-br from-[#237a59] to-[#2fa377] text-white font-extrabold flex items-center justify-center shadow-lg shadow-[#237a59]/25">
-                      {initials(name)}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-[#20283b] truncate">{name}</p>
-                    <p className="text-xs text-[#798397] truncate">{email}</p>
-                    <p className="text-[11px] font-semibold text-[#237a59] mt-0.5 truncate">{shopName}</p>
-                  </div>
+                  <UserIcon className="w-4 h-4 text-faint" /> Edit profile
                 </button>
-
-                <div className="p-1.5">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={openProfile}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-[#20283b] hover:bg-[#eef6f2] transition-colors group"
-                  >
-                    <span className="w-8 h-8 shrink-0 rounded-lg bg-[#f1f3f7] text-[#798397] flex items-center justify-center group-hover:bg-[#e6f5eb] group-hover:text-[#237a59] transition-colors">
-                      <UserIcon className="w-4 h-4" />
-                    </span>
-                    <span className="font-semibold">Profile</span>
-                  </button>
-                </div>
-
-                <div className="p-1.5 border-t border-[#eef1f6]">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleLogout}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-[#b32642] hover:bg-[#fff0f1] transition-colors"
-                  >
-                    <span className="w-8 h-8 rounded-lg bg-[#fff0f1] flex items-center justify-center">
-                      <LogOut className="w-4 h-4" />
-                    </span>
-                    Sign out
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-3 px-3 h-9 rounded-lg text-sm text-danger hover:bg-danger-soft"
+                >
+                  <LogOut className="w-4 h-4" /> Sign out
+                </button>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Profile edit modal */}
-      <Modal open={profileOpen} onClose={() => !saving && setProfileOpen(false)} title="Edit Profile" maxWidth="max-w-md">
+      <Modal
+        open={profileOpen}
+        onClose={() => !saving && setProfileOpen(false)}
+        title="Edit profile"
+        description="Your name and photo appear in the header and on bills."
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" disabled={saving} onClick={() => setProfileOpen(false)}>Cancel</Button>
+            <Button loading={saving} disabled={uploading} onClick={() => saveProfile()}>Save changes</Button>
+          </>
+        }
+      >
         <form onSubmit={saveProfile} className="space-y-5">
-          {/* Avatar upload */}
-          <div className="flex flex-col items-center gap-3">
-            <div className="relative group">
-              {form.profilePic ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={form.profilePic} alt="" className="w-24 h-24 rounded-full object-cover border-4 border-[#e6f5eb] shadow-lg" />
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, profilePic: '' }))}
-                    className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#b32642] text-white flex items-center justify-center shadow-md hover:bg-[#8f1e35] transition-colors tf-fade-in"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              ) : (
-                <span className="w-24 h-24 rounded-full bg-gradient-to-br from-[#237a59] to-[#2fa377] text-white text-2xl font-extrabold flex items-center justify-center shadow-lg border-4 border-[#e6f5eb]">
-                  {initials(form.name || name)}
-                </span>
+          <div className="flex flex-col items-center gap-2">
+            <div className="relative">
+              <Avatar src={form.profilePic} name={form.name || name} size="lg" />
+              {form.profilePic && (
+                <button
+                  type="button"
+                  aria-label="Remove photo"
+                  onClick={() => setForm(f => ({ ...f, profilePic: '' }))}
+                  className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-danger text-white flex items-center justify-center shadow-md hover:bg-danger-hover tf-fade-in"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
               <button
                 type="button"
+                aria-label="Upload photo"
                 disabled={uploading}
                 onClick={() => fileRef.current?.click()}
-                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-white border-2 border-[#e5e9f0] flex items-center justify-center shadow-md hover:bg-[#f1faf5] hover:border-[#237a59] transition-all active:scale-90"
+                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-surface border border-line flex items-center justify-center shadow-card hover:border-primary hover:text-primary text-muted active:scale-90"
               >
-                {uploading ? <Loader2 className="w-4 h-4 animate-spin text-[#237a59]" /> : <Camera className="w-4 h-4 text-[#798397]" />}
+                {uploading ? <Loader2 className="w-4 h-4 animate-spin text-primary" /> : <Camera className="w-4 h-4" />}
               </button>
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
             </div>
-            <p className="text-xs text-[#98a2b6]">Click camera to upload profile photo</p>
+            <p className="text-xs text-muted">JPG, PNG or WebP</p>
           </div>
 
-          <div>
-            <label className={labelCls}>Your Name *</label>
-            <input
-              autoFocus
-              value={form.name}
-              onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-              className={inputCls}
-              placeholder="Enter your name"
-            />
-          </div>
-
-          <div>
-            <label className={labelCls}>Shop Name</label>
-            <input
-              value={form.shopName}
-              onChange={e => setForm(f => ({ ...f, shopName: e.target.value }))}
-              className={inputCls}
-              placeholder="Enter shop name"
-            />
-          </div>
-
-          <div className="bg-[#f9fafc] -mx-6 -mb-6 px-6 py-4 border-t border-[#eef1f6] flex justify-end gap-2">
-            <button type="button" disabled={saving} onClick={() => setProfileOpen(false)} className="px-4 py-2 rounded-lg border border-[#e5e9f0] text-sm font-semibold text-[#798397] hover:bg-[#f5f7fb] disabled:opacity-60 transition-colors">
-              Cancel
-            </button>
-            <button disabled={saving || uploading} className="flex items-center gap-2 px-5 py-2 rounded-lg bg-[#237a59] text-white text-sm font-semibold hover:bg-[#1c6348] disabled:opacity-60 transition-all active:scale-95">
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
+          <Field label="Your name" required>
+            <Input autoFocus value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Enter your name" />
+          </Field>
+          <Field label="Shop name">
+            <Input value={form.shopName} onChange={e => setForm(f => ({ ...f, shopName: e.target.value }))} placeholder="Enter shop name" />
+          </Field>
+          <button type="submit" className="hidden" />
         </form>
       </Modal>
     </>

@@ -1,13 +1,17 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, Receipt, Boxes, BarChart3 } from "lucide-react";
+import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
+import Field from "@/components/ui/Field";
+import { Alert } from "@/components/ui/Feedback";
 
 function getGreeting() {
   const h = new Date().getHours();
-  if (h < 12) return "Good Morning";
-  if (h < 17) return "Good Afternoon";
-  return "Good Evening";
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
 }
 
 function getDate() {
@@ -18,6 +22,12 @@ function getDate() {
     year: "numeric",
   });
 }
+
+const FEATURES = [
+  { icon: Receipt, text: "Fast billing & printable invoices" },
+  { icon: Boxes, text: "Live stock across every size" },
+  { icon: BarChart3, text: "Daily sales & due reports" },
+];
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
@@ -67,164 +77,138 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex">
+    <div className="min-h-screen flex bg-canvas">
 
-      {/* ── Left panel ─────────────────────────────────────────────── */}
-      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden flex-col justify-between"
-           style={{ background: "linear-gradient(160deg, #1a5c42 0%, #237a59 55%, #2d9e72 100%)" }}>
-
-        {/* Decorative fabric-like circles */}
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-20 -left-20 w-80 h-80 rounded-full border border-white/10" />
-          <div className="absolute -top-10 -left-10 w-60 h-60 rounded-full border border-white/10" />
-          <div className="absolute top-1/3 -right-24 w-72 h-72 rounded-full border border-white/[0.07]" />
-          <div className="absolute top-1/3 -right-16 w-52 h-52 rounded-full border border-white/[0.07]" />
-          <div className="absolute -bottom-20 left-1/3 w-80 h-80 rounded-full border border-white/[0.07]" />
-          {/* Dot pattern */}
-          <svg className="absolute inset-0 w-full h-full opacity-[0.07]">
+      {/* ── Brand panel (desktop) ─────────────────────────────────── */}
+      <aside className="hidden lg:flex lg:w-[44%] xl:w-[42%] relative overflow-hidden flex-col justify-between bg-primary text-white tf-fade-in">
+        {/* Decorative shapes */}
+        <div className="pointer-events-none absolute inset-0" aria-hidden>
+          <div className="absolute -top-32 -left-24 w-[420px] h-[420px] rounded-full bg-white/[0.06]" />
+          <div className="absolute top-1/3 -right-28 w-80 h-80 rounded-full border border-white/10" />
+          <div className="absolute top-1/3 -right-14 w-56 h-56 rounded-full border border-white/10" />
+          <div className="absolute -bottom-40 left-1/4 w-[460px] h-[460px] rounded-full bg-primary-hover/60" />
+          <svg className="absolute inset-0 w-full h-full opacity-[0.08]">
             <defs>
-              <pattern id="dots" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1.5" fill="white" />
+              <pattern id="tf-login-dots" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r="1.2" fill="currentColor" />
               </pattern>
             </defs>
-            <rect width="100%" height="100%" fill="url(#dots)" />
+            <rect width="100%" height="100%" fill="url(#tf-login-dots)" />
           </svg>
         </div>
 
-        {/* Top — brand */}
-        <div className="relative z-10 p-10">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center">
-              <span className="text-white font-black text-base tracking-tight">TF</span>
-            </div>
-            <div>
-              <p className="text-white font-bold text-lg leading-none tracking-tight">Tulshi Fashion</p>
-              <p className="text-white/50 text-[10px] tracking-[2px] uppercase mt-0.5">Billing & Inventory</p>
-            </div>
+        {/* Logo */}
+        <div className="relative z-10 p-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
+            <span className="font-bold text-[15px] tracking-tight">TF</span>
+          </div>
+          <div className="leading-tight">
+            <p className="font-semibold text-base">Tulshi Fashion</p>
+            <p className="text-white/60 text-xs">Billing &amp; Inventory</p>
           </div>
         </div>
 
-        {/* Middle — main message */}
-        <div className="relative z-10 px-10 pb-4">
-          <p className="text-white/60 text-sm font-medium mb-3">{dateStr}</p>
-          <h1 className="text-white text-5xl font-black leading-none tracking-tight mb-6">
-            Tulshi<br />Fashion
+        {/* Message */}
+        <div className="relative z-10 px-10 xl:px-14">
+          <p className="text-white/60 text-sm mb-3 min-h-5">{dateStr}</p>
+          <h1 className="text-4xl xl:text-5xl font-bold leading-[1.1] tracking-tight mb-5">
+            Run your shop,<br />not your paperwork.
           </h1>
-          <p className="text-white/70 text-base leading-relaxed max-w-65">
-            Your complete shop management system — bills, stock, customers, and daily reports.
+          <p className="text-white/75 text-[15px] leading-relaxed max-w-sm">
+            Bills, stock, customers and daily reports for Tulshi Fashion, all in one place.
           </p>
 
-          {/* Divider line */}
-          <div className="mt-10 flex items-center gap-4">
-            <div className="h-px bg-white/20 w-12" />
-            <span className="text-white/40 text-xs tracking-wider uppercase">Est. 2024</span>
-          </div>
+          <ul className="mt-9 space-y-3 tf-list-in">
+            {FEATURES.map(({ icon: Icon, text }) => (
+              <li key={text} className="flex items-center gap-3 text-sm text-white/85">
+                <span className="w-8 h-8 rounded-lg bg-white/10 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4" />
+                </span>
+                {text}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* Bottom */}
         <div className="relative z-10 p-10 pt-0">
-          <p className="text-white/30 text-xs">© {year ?? ''} Tulshi Fashion</p>
+          <p className="text-white/45 text-xs">© {year ?? ""} Tulshi Fashion · Est. 2024</p>
         </div>
-      </div>
+      </aside>
 
-      {/* ── Right panel ────────────────────────────────────────────── */}
-      <div className="flex-1 flex items-center justify-center bg-[#f7f8fb] px-6 py-12">
-        <div className="w-full max-w-100">
+      {/* ── Sign-in ───────────────────────────────────────────────── */}
+      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
+        <div className="w-full max-w-[420px] tf-pop-in">
 
           {/* Mobile brand */}
-          <div className="flex items-center gap-3 mb-8 lg:hidden">
-            <div className="w-10 h-10 rounded-xl bg-[#237a59] flex items-center justify-center">
-              <span className="text-white font-black text-sm">TF</span>
+          <div className="flex items-center gap-3 mb-6 lg:hidden">
+            <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center shadow-sm shadow-primary/20">
+              <span className="font-bold text-sm">TF</span>
             </div>
-            <div>
-              <p className="text-[#20283b] font-bold text-base leading-none">Tulshi Fashion</p>
-              <p className="text-[#798397] text-[10px] tracking-widest uppercase mt-0.5">Billing & Inventory</p>
+            <div className="leading-tight">
+              <p className="text-ink font-semibold text-base">Tulshi Fashion</p>
+              <p className="text-muted text-xs">Billing &amp; Inventory</p>
             </div>
           </div>
 
-          {/* Greeting */}
-          <div className="mb-8">
-            <p className="text-[#237a59] text-sm font-semibold mb-1">{greeting} 👋</p>
-            <h2 className="text-[#20283b] text-2xl font-bold tracking-tight">Sign in to your account</h2>
-            <p className="text-[#798397] text-sm mt-1">Enter your details below to continue</p>
-          </div>
-
-          {/* Error */}
-          {error && (
-            <div className="mb-5 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-red-50 border border-red-100 text-red-600 text-sm">
-              <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
-              {error}
-            </div>
-          )}
-
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-
-            {/* Email */}
-            <div>
-              <label className="block text-[#20283b] text-sm font-medium mb-1.5">
-                Email
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your email"
-                required
-                autoComplete="email"
-                className="w-full px-4 py-3 rounded-xl border border-[#e2e8f0] bg-white text-[#20283b] text-sm placeholder:text-[#c2cad6] focus:outline-none focus:border-[#237a59] focus:ring-4 focus:ring-[#237a59]/10 transition-all"
-              />
+          <div className="bg-surface rounded-2xl border border-line shadow-card p-6 sm:p-8">
+            <div className="mb-6">
+              <p className="text-primary text-sm font-medium mb-1 min-h-5">{greeting}</p>
+              <h2 className="text-ink text-[22px] font-bold tracking-tight">Sign in to your account</h2>
+              <p className="text-muted text-sm mt-1">Enter your details below to continue.</p>
             </div>
 
-            {/* Password */}
-            <div>
-              <label className="block text-[#20283b] text-sm font-medium mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <input
+            {error && <Alert tone="danger" className="mb-5">{error}</Alert>}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <Field label="Email" htmlFor="login-email">
+                <Input
+                  id="login-email"
+                  type="email"
+                  icon={Mail}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  required
+                  autoComplete="email"
+                  className="h-11"
+                />
+              </Field>
+
+              <Field label="Password" htmlFor="login-password">
+                <Input
+                  id="login-password"
                   type={showPassword ? "text" : "password"}
+                  icon={Lock}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
                   required
                   autoComplete="current-password"
-                  className="w-full px-4 py-3 pr-11 rounded-xl border border-[#e2e8f0] bg-white text-[#20283b] text-sm placeholder:text-[#c2cad6] focus:outline-none focus:border-[#237a59] focus:ring-4 focus:ring-[#237a59]/10 transition-all"
+                  className="h-11"
+                  suffix={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="p-1.5 rounded-md text-faint hover:text-ink hover:bg-subtle transition-colors"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  }
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#b0bac9] hover:text-[#20283b] transition-colors"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
+              </Field>
 
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3.5 mt-2 bg-[#237a59] hover:bg-[#1d6649] active:scale-[0.99] text-white font-semibold rounded-xl text-sm transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-[#237a59]/25"
-            >
-              {loading ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Signing in…
-                </>
-              ) : "Sign In"}
-            </button>
+              <Button type="submit" size="lg" block loading={loading} className="mt-2">
+                {loading ? "Signing in…" : "Sign in"}
+              </Button>
+            </form>
+          </div>
 
-          </form>
-
-          {/* Footer */}
-          <p className="text-center text-xs text-[#c2cad6] mt-8">
-            Tulshi Fashion · Billing & Inventory System
+          <p className="text-center text-xs text-faint mt-6">
+            Tulshi Fashion · Billing &amp; Inventory System
           </p>
-
         </div>
-      </div>
-
+      </main>
     </div>
   );
 }

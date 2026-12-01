@@ -1,65 +1,135 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f5f7fb;
-  --foreground: #20283b;
+/* ============================================================
+   Tulshi Fashion design tokens
+   One brand color (indigo), one neutral scale, four status hues.
+   Use the semantic utilities (bg-primary, text-muted, border-line …)
+   — never raw hex in components. JS-side copies live in lib/theme.ts.
+   ============================================================ */
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --primary: #237a59;
-  --primary-dark: #1d6649;
-  --primary-light: #eaf5ef;
-  --sidebar-bg: #20273d;
-  --sidebar-text: #c2cbdb;
-  --sidebar-active: #3479e6;
-  --surface: #ffffff;
-  --border: #e5e9f0;
-  --muted: #798397;
-  --danger: #b32642;
-  --warning: #a55b00;
-  --success: #16804a;
-}
+  /* surfaces */
+  --color-canvas: #f6f7f9;       /* app background */
+  --color-surface: #ffffff;      /* cards, inputs */
+  --color-soft: #fafbfc;         /* row hover, card footers */
+  --color-subtle: #f2f4f7;       /* table heads, chips, skeletons */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* borders */
+  --color-line-soft: #eef0f3;
+  --color-line: #e4e7ec;
+  --color-line-strong: #d0d5dd;
+
+  /* text */
+  --color-ink: #101828;          /* headings, primary text */
+  --color-ink-2: #344054;        /* body text */
+  --color-muted: #667085;        /* secondary text, labels */
+  --color-faint: #98a2b3;        /* placeholders, disabled */
+
+  /* brand (Tulshi green) */
+  --color-primary: #237a59;
+  --color-primary-hover: #1d6649;
+  --color-primary-soft: #eaf5ef;
+  --color-primary-line: #c3e6cf;
+
+  /* sidebar (dark navy, original look) */
+  --color-sidebar: #20273d;
+  --color-sidebar-hover: #2a3250;
+  --color-sidebar-text: #c2cbdb;
+  --color-sidebar-muted: #798397;
+
+  /* status */
+  --color-success: #067647;
+  --color-success-soft: #ecfdf3;
+  --color-success-line: #abefc6;
+
+  --color-warning: #b54708;
+  --color-warning-soft: #fffaeb;
+  --color-warning-line: #fedf89;
+
+  --color-danger: #d92d20;
+  --color-danger-hover: #b42318;
+  --color-danger-soft: #fef3f2;
+  --color-danger-line: #fecdca;
+
+  --color-info: #0e7490;
+  --color-info-soft: #ecfeff;
+  --color-info-line: #a5f3fc;
+
+  --shadow-card: 0 1px 2px 0 rgb(16 24 40 / 0.04), 0 1px 3px 0 rgb(16 24 40 / 0.04);
+  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.06);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  font-size: 14px;
+}
+
+@media (min-width: 1536px) {
+  html { font-size: 15px; }
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
+::selection {
+  background: var(--color-primary-line);
+  color: var(--color-ink);
+}
+
+/* numbers line up in tables and totals */
+.tabular-nums, td, th {
+  font-variant-numeric: tabular-nums;
+}
+
+/* hide native number spinners — they look out of place in the kit */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+/* thin, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-track { background: transparent; }
+
 /* ---- shared motion ---- */
 @keyframes tf-fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes tf-fade-out { from { opacity: 1 } to { opacity: 0 } }
-@keyframes tf-pop-in { from { opacity: 0; transform: translateY(24px) scale(.94) } to { opacity: 1; transform: none } }
-@keyframes tf-pop-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(8px) scale(.97) } }
-@keyframes tf-toast-in { from { opacity: 0; transform: translateX(24px) scale(.96) } to { opacity: 1; transform: none } }
+@keyframes tf-pop-in { from { opacity: 0; transform: translateY(16px) scale(.97) } to { opacity: 1; transform: none } }
+@keyframes tf-pop-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(8px) scale(.98) } }
+@keyframes tf-toast-in { from { opacity: 0; transform: translateY(12px) scale(.96) } to { opacity: 1; transform: none } }
 
-.tf-fade-in { animation: tf-fade-in .28s ease-out both }
-.tf-fade-out { animation: tf-fade-out .22s ease-in both }
-.tf-pop-in { animation: tf-pop-in .32s cubic-bezier(.2,.8,.2,1) both }
-.tf-pop-out { animation: tf-pop-out .22s ease-in both }
+.tf-fade-in { animation: tf-fade-in .24s ease-out both }
+.tf-fade-out { animation: tf-fade-out .2s ease-in both }
+.tf-pop-in { animation: tf-pop-in .28s cubic-bezier(.2,.8,.2,1) both }
+.tf-pop-out { animation: tf-pop-out .2s ease-in both }
 .tf-toast-in { animation: tf-toast-in .3s cubic-bezier(.2,.8,.2,1) both }
 
-
 /* dropdown panel */
-@keyframes tf-drop-in { from { opacity: 0; transform: translateY(-8px) scale(.97) } to { opacity: 1; transform: none } }
-@keyframes tf-drop-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(-6px) scale(.98) } }
-@keyframes tf-drop-up-in { from { opacity: 0; transform: translateY(8px) scale(.97) } to { opacity: 1; transform: none } }
-@keyframes tf-drop-up-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(6px) scale(.98) } }
-.tf-drop-in { animation: tf-drop-in .2s cubic-bezier(.2,.8,.2,1) both; transform-origin: top }
-.tf-drop-out { animation: tf-drop-out .16s ease-in both; transform-origin: top }
-.tf-drop-up-in { animation: tf-drop-up-in .2s cubic-bezier(.2,.8,.2,1) both; transform-origin: bottom }
-.tf-drop-up-out { animation: tf-drop-up-out .16s ease-in both; transform-origin: bottom }
+@keyframes tf-drop-in { from { opacity: 0; transform: translateY(-6px) scale(.98) } to { opacity: 1; transform: none } }
+@keyframes tf-drop-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(-4px) scale(.98) } }
+@keyframes tf-drop-up-in { from { opacity: 0; transform: translateY(6px) scale(.98) } to { opacity: 1; transform: none } }
+@keyframes tf-drop-up-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(4px) scale(.98) } }
+.tf-drop-in { animation: tf-drop-in .18s cubic-bezier(.2,.8,.2,1) both; transform-origin: top }
+.tf-drop-out { animation: tf-drop-out .14s ease-in both; transform-origin: top }
+.tf-drop-up-in { animation: tf-drop-up-in .18s cubic-bezier(.2,.8,.2,1) both; transform-origin: bottom }
+.tf-drop-up-out { animation: tf-drop-up-out .14s ease-in both; transform-origin: bottom }
+
+/* side drawer (mobile nav) */
+@keyframes tf-drawer-in { from { transform: translateX(-100%) } to { transform: none } }
+@keyframes tf-drawer-out { from { transform: none } to { transform: translateX(-100%) } }
+.tf-drawer-in { animation: tf-drawer-in .28s cubic-bezier(.2,.8,.2,1) both }
+.tf-drawer-out { animation: tf-drawer-out .22s ease-in both }
 
 /* hidden scrollbar for modals */
 .tf-modal-scroll { scrollbar-width: none; }
@@ -70,27 +140,27 @@ body {
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 
 /* calendar month slide */
-@keyframes tf-slide-next { from { opacity: 0; transform: translateX(18px) } to { opacity: 1; transform: none } }
-@keyframes tf-slide-prev { from { opacity: 0; transform: translateX(-18px) } to { opacity: 1; transform: none } }
-.tf-slide-next { animation: tf-slide-next .25s cubic-bezier(.2,.8,.2,1) both }
-.tf-slide-prev { animation: tf-slide-prev .25s cubic-bezier(.2,.8,.2,1) both }
+@keyframes tf-slide-next { from { opacity: 0; transform: translateX(14px) } to { opacity: 1; transform: none } }
+@keyframes tf-slide-prev { from { opacity: 0; transform: translateX(-14px) } to { opacity: 1; transform: none } }
+.tf-slide-next { animation: tf-slide-next .24s cubic-bezier(.2,.8,.2,1) both }
+.tf-slide-prev { animation: tf-slide-prev .24s cubic-bezier(.2,.8,.2,1) both }
 
 /* page transition on route change */
 @keyframes tf-page-in {
-  from { opacity: 0; transform: translateY(8px) }
+  from { opacity: 0; transform: translateY(6px) }
   to   { opacity: 1; transform: none }
 }
 /* `backwards` (not `both`): a transform held after the animation ends would make this
    wrapper the containing block for position:fixed children, clipping modal overlays
    to the content area instead of the full viewport. */
-.tf-page-in { animation: tf-page-in .32s cubic-bezier(.2,.8,.2,1) backwards }
+.tf-page-in { animation: tf-page-in .3s cubic-bezier(.2,.8,.2,1) backwards }
 
 /* toast exit (pair with tf-toast-in) */
 @keyframes tf-toast-out {
   from { opacity: 1; transform: none }
-  to   { opacity: 0; transform: translateX(24px) scale(.96) }
+  to   { opacity: 0; transform: translateY(8px) scale(.96) }
 }
-.tf-toast-out { animation: tf-toast-out .25s ease-in both }
+.tf-toast-out { animation: tf-toast-out .22s ease-in both }
 
 /* subtle list item mount */
 @keyframes tf-list-in {
@@ -102,7 +172,7 @@ body {
 /* smooth defaults on interactive elements */
 button, a, input, select, textarea, [role="button"] {
   transition-property: background-color, border-color, color, fill, stroke, box-shadow, transform, opacity;
-  transition-duration: 180ms;
+  transition-duration: 160ms;
   transition-timing-function: cubic-bezier(.2,.8,.2,1);
 }
 
@@ -113,4 +183,20 @@ button, a, input, select, textarea, [role="button"] {
     animation-iteration-count: 1 !important;
     transition-duration: .001ms !important;
   }
+}
+
+/* ---- printing: only the page content, full width, no app chrome ---- */
+@media print {
+  body { background: #fff !important; }
+  .tf-no-print { display: none !important; }
+  /* the app shell is a fixed-height scroll box on screen; let it flow onto paper */
+  .tf-print-flow {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .tf-page-in { animation: none !important; }
 }

@@ -124,11 +124,11 @@ export default function MultiSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? hide() : show())}
-        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border bg-white text-sm text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59] disabled:opacity-60 disabled:cursor-not-allowed ${
-          open ? 'border-[#237a59] ring-2 ring-[#237a59]/25' : 'border-[#e5e9f0] hover:border-[#c9d1de]'
+        className={`w-full flex items-center justify-between gap-2 min-h-10 px-3 py-2 rounded-lg border bg-surface text-sm text-left focus:outline-none focus:ring-[3px] focus:ring-primary/15 focus:border-primary disabled:bg-subtle disabled:text-muted disabled:cursor-not-allowed ${
+          open ? 'border-primary ring-[3px] ring-primary/15' : 'border-line hover:border-line-strong'
         }`}
       >
-        <span className={`truncate flex-1 ${label ? 'text-[#20283b] font-medium' : 'text-[#98a2b6]'}`}>
+        <span className={`truncate flex-1 ${label ? 'text-ink font-medium' : 'text-faint'}`}>
           {label ?? placeholder}
         </span>
         <span className="flex items-center gap-1 flex-shrink-0">
@@ -137,13 +137,13 @@ export default function MultiSelect({
               role="button"
               tabIndex={-1}
               onMouseDown={e => { e.preventDefault(); e.stopPropagation(); onChange([]); }}
-              className="p-0.5 rounded hover:bg-[#f0f2f5] text-[#98a2b6] hover:text-[#20283b] transition-colors"
+              className="p-0.5 rounded hover:bg-line-soft text-faint hover:text-ink transition-colors"
               title="Clear"
             >
               <X className="w-3 h-3" />
             </span>
           )}
-          <ChevronDown className={`w-4 h-4 text-[#798397] transition-transform duration-300 ${open ? 'rotate-180 text-[#237a59]' : ''}`} />
+          <ChevronDown className={`w-4 h-4 text-muted transition-transform duration-300 ${open ? 'rotate-180 text-primary' : ''}`} />
         </span>
       </button>
 
@@ -155,23 +155,23 @@ export default function MultiSelect({
             position: 'fixed', left: pos.left, width: pos.width, zIndex: 100,
             ...(pos.up ? { bottom: window.innerHeight - pos.top + 6 } : { top: pos.top + 6 }),
           }}
-          className={`rounded-xl bg-white border border-[#e5e9f0] shadow-xl shadow-black/10 overflow-hidden ${
+          className={`rounded-xl bg-surface border border-line shadow-pop overflow-hidden ${
             open ? (pos.up ? 'tf-drop-up-in' : 'tf-drop-in') : (pos.up ? 'tf-drop-up-out' : 'tf-drop-out')
           }`}
         >
-          <div className="relative p-2 border-b border-[#eef1f6]">
-            <Search className="w-4 h-4 text-[#98a2b6] absolute left-5 top-1/2 -translate-y-1/2" />
+          <div className="relative p-2 border-b border-line-soft">
+            <Search className="w-4 h-4 text-faint absolute left-5 top-1/2 -translate-y-1/2" />
             <input
               ref={searchRef}
               value={query}
               onChange={e => { setQuery(e.target.value); setActive(0); }}
               placeholder={searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#f5f7fb] text-sm text-[#20283b] placeholder:text-[#98a2b6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/20"
+              className="w-full pl-9 pr-3 py-2 rounded-lg bg-subtle text-sm text-ink placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           </div>
           <div ref={listRef} role="listbox" aria-multiselectable="true" style={{ maxHeight: MAX_H }} className="overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
-              <div className="flex flex-col items-center gap-1.5 py-6 text-[#98a2b6]">
+              <div className="flex flex-col items-center gap-1.5 py-6 text-faint">
                 <SearchX className="w-5 h-5" />
                 <span className="text-xs font-medium">No results</span>
               </div>
@@ -187,21 +187,21 @@ export default function MultiSelect({
                   onMouseEnter={() => setActive(i)}
                   onClick={() => toggle(o)}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-sm text-left transition-colors duration-150 ${
-                    i === active ? 'bg-[#eef6f2]' : ''
-                  } ${isSel ? 'text-[#237a59] font-semibold' : 'text-[#20283b]'}`}
+                    i === active ? 'bg-subtle' : ''
+                  } ${isSel ? 'text-primary font-semibold' : 'text-ink'}`}
                 >
                   <span className="truncate">{o.label}</span>
-                  {isSel && <Check className="w-4 h-4 text-[#237a59] flex-shrink-0" />}
+                  {isSel && <Check className="w-4 h-4 text-primary flex-shrink-0" />}
                 </button>
               );
             })}
           </div>
           {values.length > 0 && (
-            <div className="p-2 border-t border-[#eef1f6]">
+            <div className="p-2 border-t border-line-soft">
               <button
                 type="button"
                 onClick={() => onChange([])}
-                className="w-full py-1.5 text-xs font-semibold text-[#b32642] hover:bg-[#fff0f1] rounded-lg transition-colors"
+                className="w-full py-1.5 text-xs font-semibold text-danger hover:bg-danger-soft rounded-lg transition-colors"
               >
                 Clear all ({values.length})
               </button>

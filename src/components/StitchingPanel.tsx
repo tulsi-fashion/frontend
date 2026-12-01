@@ -1,26 +1,27 @@
 'use client';
-import { Scissors, History, Copy } from 'lucide-react';
+import { Scissors, History } from 'lucide-react';
 import { CartItem, CartStoreHook, PieceMeasurement, useCartStore } from '../store/cartStore';
 import { MEASUREMENT_FIELDS, MeasurementKey, StitchingSuggestion } from '../types';
-import { formatDate } from '../lib/utils';
+import { formatDate, cn } from '../lib/utils';
+import { Input, Checkbox, Switch, Field } from './ui';
 
 /** Small animated on/off switch. */
 export function StitchingSwitch({ item, store = useCartStore }: { item: CartItem; store?: CartStoreHook }) {
   const setStitching = store(s => s.setStitching);
   const on = item.stitching;
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      onClick={() => setStitching(item.variant_id, !on)}
-      className={`inline-flex items-center gap-1.5 mt-1.5 px-2 py-1 rounded-full text-[11px] font-bold transition-colors duration-200 ${on ? 'bg-[#f3ecfd] text-[#6b3fc4]' : 'bg-white text-[#798397] border border-[#e5e9f0] hover:text-[#20283b]'}`}
-    >
-      <span className={`relative w-7 h-4 rounded-full transition-colors duration-200 ${on ? 'bg-[#7c4ddb]' : 'bg-[#d5dbe5]'}`}>
-        <span className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform duration-200 ease-out ${on ? 'translate-x-3' : 'translate-x-0'}`} />
-      </span>
-      <Scissors className="w-3 h-3" /> Stitching
-    </button>
+    <div className="mt-2">
+      <Switch
+        size="sm"
+        checked={on}
+        onChange={v => setStitching(item.variant_id, v)}
+        label={
+          <span className={cn('inline-flex items-center gap-1 text-[13px] font-medium transition-colors duration-200', on ? 'text-primary' : 'text-muted')}>
+            <Scissors className="w-3.5 h-3.5" /> Stitching
+          </span>
+        }
+      />
+    </div>
   );
 }
 
@@ -41,6 +42,8 @@ export function defaultStitchLabel(customerName: string, n: number) {
   return `${customerName.trim() || 'Customer'} Stitching ${n}`;
 }
 
+const smallLabel = 'block text-xs font-medium text-muted mb-1';
+
 export default function StitchingPanel({ item, suggestions, customerName, startNo, store = useCartStore }: {
   item: CartItem; suggestions: StitchingSuggestion[]; customerName: string; startNo: number; store?: CartStoreHook;
 }) {
@@ -54,35 +57,35 @@ export default function StitchingPanel({ item, suggestions, customerName, startN
           {item.measurements.map((piece, idx) => {
             const isSame = idx > 0 && piece.same_as_first;
             return (
-              <div key={idx} className="rounded-lg border border-[#e4dcf7] bg-white p-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-xs font-bold text-[#6b3fc4] uppercase tracking-wide">
-                    {item.qty > 1 ? `Piece ${idx + 1} of ${item.qty}` : 'Measurements'} <span className="normal-case font-semibold text-[#798397]">(inches)</span>
+              <div key={idx} className="rounded-xl border border-line bg-surface p-3.5">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p className="text-[13px] font-semibold text-ink">
+                    {item.qty > 1 ? `Piece ${idx + 1} of ${item.qty}` : 'Measurements'}{' '}
+                    <span className="font-normal text-muted">(inches)</span>
                   </p>
-                  <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-4 flex-wrap">
                     {idx > 0 && (
-                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#20283b] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={piece.same_as_first}
-                          onChange={e => updatePiece(item.variant_id, idx, { same_as_first: e.target.checked })}
-                          className="w-3.5 h-3.5 accent-[#7c4ddb]"
-                        />
-                        <Copy className="w-3 h-3 text-[#798397]" /> Same as Piece 1
-                      </label>
+                      <Checkbox
+                        checked={piece.same_as_first}
+                        onChange={e => updatePiece(item.variant_id, idx, { same_as_first: e.target.checked })}
+                        label="Same as piece 1"
+                      />
                     )}
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#20283b]">
-                      Price ₹
-                      <input
+                    <label className="inline-flex items-center gap-2 text-[13px] font-medium text-ink-2">
+                      Price
+                      <Input
                         type="number"
                         inputMode="decimal"
                         min="0"
                         step="1"
+                        inputSize="sm"
+                        prefix="₹"
+                        wrapperClassName="w-28"
+                        className="text-right font-semibold tabular-nums"
                         value={piece.price}
                         onFocus={e => e.target.select()}
                         onChange={e => updatePiece(item.variant_id, idx, { price: e.target.value })}
                         onBlur={e => { if (e.target.value === '' || Number(e.target.value) < 0) updatePiece(item.variant_id, idx, { price: '0' }); }}
-                        className="w-24 px-2.5 py-1.5 rounded-lg border border-[#e5e9f0] text-sm font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-[#7c4ddb]/20 focus:border-[#7c4ddb]"
                       />
                     </label>
                   </div>
@@ -91,11 +94,11 @@ export default function StitchingPanel({ item, suggestions, customerName, startN
                 <div className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${isSame ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}`}>
                   <div className="overflow-hidden min-h-0">
                     {suggestions.length > 0 && (
-                      <div className="mt-2.5">
-                        <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wider mb-1 flex items-center gap-1">
-                          <History className="w-3 h-3" /> Saved for this customer
+                      <div className="mt-3">
+                        <p className="text-xs font-medium text-muted mb-1.5 flex items-center gap-1">
+                          <History className="w-3.5 h-3.5" /> Saved for this customer
                         </p>
-                        <div className="flex gap-1.5 overflow-x-auto pb-1">
+                        <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
                           {suggestions.map(s => {
                             const active = matchesSuggestion(piece, s);
                             return (
@@ -108,10 +111,13 @@ export default function StitchingPanel({ item, suggestions, customerName, startN
                                   label: s.label,
                                   label_touched: true,
                                 })}
-                                className={`shrink-0 text-left px-2.5 py-1.5 rounded-lg border text-xs transition-all duration-150 active:scale-95 ${active ? 'border-[#7c4ddb] bg-[#f3ecfd]' : 'border-[#e5e9f0] bg-[#f9fafb] hover:border-[#7c4ddb]/50'}`}
+                                className={cn(
+                                  'shrink-0 text-left px-3 py-1.5 rounded-lg border text-xs transition-all duration-150 active:scale-95',
+                                  active ? 'border-primary bg-primary-soft ring-1 ring-primary-line' : 'border-line bg-soft hover:border-primary-line',
+                                )}
                               >
-                                <span className="block font-bold text-[#20283b]">{s.label}</span>
-                                <span className="block text-[10px] text-[#798397]">
+                                <span className={cn('block font-semibold', active ? 'text-primary' : 'text-ink')}>{s.label}</span>
+                                <span className="block text-[11px] text-muted">
                                   {s.label !== s.product_name && s.product_name ? `${s.product_name} · ` : ''}{s.date ? formatDate(s.date) : s.invoice_no}
                                 </span>
                               </button>
@@ -121,44 +127,48 @@ export default function StitchingPanel({ item, suggestions, customerName, startN
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-3">
                       <label className="block col-span-2 sm:col-span-1">
-                        <span className="block text-[10px] font-semibold text-[#798397] mb-0.5">Label</span>
-                        <input
+                        <span className={smallLabel}>Label</span>
+                        <Input
+                          inputSize="sm"
                           value={piece.label_touched ? piece.label : defaultStitchLabel(customerName, startNo + idx)}
                           onChange={e => updatePiece(item.variant_id, idx, { label: e.target.value.slice(0, 60), label_touched: true })}
                           placeholder={defaultStitchLabel(customerName, startNo + idx)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#e5e9f0] text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#7c4ddb]/20 focus:border-[#7c4ddb]"
+                          className="font-medium"
                         />
                       </label>
                       {MEASUREMENT_FIELDS.map(f => (
                         <label key={f.key} className="block">
-                          <span className="block text-[10px] font-semibold text-[#798397] mb-0.5">{f.label}</span>
-                          <input
+                          <span className={smallLabel}>{f.label}</span>
+                          <Input
                             type="number"
                             inputMode="decimal"
                             min="0"
                             max="200"
                             step="0.25"
+                            inputSize="sm"
+                            className="tabular-nums"
                             value={piece.values[f.key]}
                             onChange={e => updatePiece(item.variant_id, idx, { values: { [f.key]: e.target.value } as Record<MeasurementKey, string> })}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#e5e9f0] text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#7c4ddb]/20 focus:border-[#7c4ddb]"
                           />
                         </label>
                       ))}
                     </div>
-                    <input
-                      value={piece.notes}
-                      onChange={e => updatePiece(item.variant_id, idx, { notes: e.target.value.slice(0, 500) })}
-                      placeholder="Notes for tailor (optional)"
-                      className="w-full mt-2 px-2.5 py-2 rounded-lg border border-[#e5e9f0] text-xs focus:outline-none focus:ring-2 focus:ring-[#7c4ddb]/20 focus:border-[#7c4ddb]"
-                    />
+                    <Field className="mt-2.5">
+                      <Input
+                        inputSize="sm"
+                        value={piece.notes}
+                        onChange={e => updatePiece(item.variant_id, idx, { notes: e.target.value.slice(0, 500) })}
+                        placeholder="Notes for tailor (optional)"
+                      />
+                    </Field>
                   </div>
                 </div>
 
                 <div className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${isSame ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
                   <div className="overflow-hidden min-h-0">
-                    <p className="mt-1.5 text-xs text-[#798397]">Uses Piece 1 measurements. Untick to enter different ones.</p>
+                    <p className="mt-2 text-xs text-muted">Uses piece 1 measurements. Untick to enter different ones.</p>
                   </div>
                 </div>
               </div>

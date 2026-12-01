@@ -1,18 +1,15 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, Receipt, Wallet, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, Receipt, Wallet, ChevronLeft, ChevronRight, X, PieChart } from 'lucide-react';
 import { api } from '../../../lib/api';
-import { money, formatDate, today } from '../../../lib/utils';
+import { money, formatDate, today, cn } from '../../../lib/utils';
 import { EXPENSE_CATEGORIES, Expense, PAY_METHODS } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
-import Modal from '../../../components/ui/Modal';
-import Select from '../../../components/ui/Select';
-import DatePicker from '../../../components/ui/DatePicker';
+import {
+  PageHeader, PageBody, Card, CardHeader, Button, IconButton, Input, SearchInput, Field, FormGrid, Badge, Chip,
+  EmptyState, Skeleton, SkeletonRows, Modal, ConfirmDialog, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../components/ui';
 import ImageUpload from '../../../components/ui/ImageUpload';
 
-const input = 'w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]';
-const labelCls = 'block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5';
 const EMPTY = { category: '', title: '', amount: '', payment_method: 'Cash', date: '', notes: '', receipt_url: '' };
 
 function monthRange(ym: string) {
@@ -126,158 +123,239 @@ export default function ExpensesPage() {
     }
   }
 
+
   const isCurrentMonth = month === today().slice(0, 7);
+
+  // slide direction for the month label animation (presentation only)
+  const [slide, setSlide] = useState<'next' | 'prev'>('next');
+  const goMonth = (by: number) => { setSlide(by > 0 ? 'next' : 'prev'); setMonth(m => shiftMonth(m, by)); };
+
+  // keep dialog content while the close animation plays
+  const [lastDel, setLastDel] = useState<Expense | null>(null);
+  if (confirmDel && confirmDel !== lastDel) setLastDel(confirmDel);
+  const delShown = confirmDel || lastDel;
+  const [lastReceipt, setLastReceipt] = useState<string | null>(null);
+  if (receipt && receipt !== lastReceipt) setLastReceipt(receipt);
+  const receiptShown = receipt || lastReceipt;
+
+  const sortedCats = [...summary.by_category].sort((a, b) => b.total - a.total);
 
   return (
     <div>
-      <TopBar title="Expenses" />
-      <div className="p-6 space-y-5">
-        {/* Month switcher + add */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="inline-flex items-center gap-1 bg-white border border-[#e5e9f0] rounded-lg p-1 shadow-sm">
-            <button onClick={() => setMonth(m => shiftMonth(m, -1))} className="p-1.5 rounded-md hover:bg-[#f5f7fb] text-[#798397] transition-colors" aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button>
-            <span className="px-3 text-sm font-bold text-[#20283b] min-w-36 text-center">{monthLabel(month)}</span>
-            <button onClick={() => setMonth(m => shiftMonth(m, 1))} disabled={isCurrentMonth} className="p-1.5 rounded-md hover:bg-[#f5f7fb] text-[#798397] transition-colors disabled:opacity-30" aria-label="Next month"><ChevronRight className="w-4 h-4" /></button>
-          </div>
-          <button onClick={() => openNew()} className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95">
-            <Plus className="w-4 h-4" /> Add Expense
-          </button>
-        </div>
+      <PageHeader
+        title="Expenses"
+        subtitle="Track what the shop spends each month"
+        actions={
+          <>
+            <div className="inline-flex items-center gap-0.5 h-10 bg-surface border border-line rounded-lg px-1 shadow-card">
+              <IconButton icon={ChevronLeft} label="Previous month" size="sm" onClick={() => goMonth(-1)} />
+              <span className="w-36 overflow-hidden text-center">
+                <span key={month} className={cn('block text-sm font-semibold text-ink', slide === 'next' ? 'tf-slide-next' : 'tf-slide-prev')}>
+                  {monthLabel(month)}
+                </span>
+              </span>
+              <IconButton icon={ChevronRight} label="Next month" size="sm" onClick={() => goMonth(1)} disabled={isCurrentMonth} />
+            </div>
+            <Button icon={Plus} onClick={() => openNew()}>Add expense</Button>
+          </>
+        }
+      />
 
-        <div className="grid lg:grid-cols-[320px_1fr] gap-5">
-          {/* Summary */}
-          <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5 h-fit">
-            <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wide">Total Spent</p>
-            <p className="text-3xl font-black text-[#20283b] tabular-nums mt-1">{loading ? '…' : money(summary.total)}</p>
-            <p className="text-xs text-[#798397] mt-0.5">{summary.count} entr{summary.count === 1 ? 'y' : 'ies'} · {monthLabel(month)}</p>
+      <PageBody>
+        {/* Month overview */}
+        <Card padding="none" className="overflow-hidden">
+          <div className="grid lg:grid-cols-[300px_minmax(0,1fr)]">
+            {/* Total + quick add */}
+            <div className="p-5 sm:p-6 bg-soft border-b lg:border-b-0 lg:border-r border-line-soft flex flex-col">
+              <p className="text-[13px] font-medium text-muted">Total spent</p>
+              {loading ? (
+                <Skeleton className="h-9 w-40 mt-1.5" />
+              ) : (
+                <p key={month + summary.total} className="text-3xl font-bold text-ink tabular-nums tracking-tight mt-1 tf-fade-in">{money(summary.total)}</p>
+              )}
+              <p className="text-[13px] text-muted mt-1">
+                {summary.count} entr{summary.count === 1 ? 'y' : 'ies'} · {monthLabel(month)}
+              </p>
 
-            <div className="mt-5 space-y-3">
-              {summary.by_category.length === 0 && !loading && <p className="text-sm text-[#798397]">No expenses this month</p>}
-              {summary.by_category.map(c => (
-                <button key={c.category} onClick={() => setCategory(cur => cur === c.category ? '' : c.category)} className="block w-full text-left group">
-                  <div className="flex justify-between text-sm">
-                    <span className={`font-semibold transition-colors ${category === c.category ? 'text-[#237a59]' : 'text-[#20283b] group-hover:text-[#237a59]'}`}>{c.category}</span>
-                    <span className="font-bold tabular-nums text-[#20283b]">{money(c.total)}</span>
-                  </div>
-                  <div className="h-2 mt-1 rounded-full bg-[#f0f2f5] overflow-hidden">
-                    <div className={`h-full rounded-full transition-all duration-500 ease-out ${category === c.category ? 'bg-[#237a59]' : 'bg-[#3479e6]'}`} style={{ width: `${(c.total / maxCat) * 100}%` }} />
-                  </div>
-                </button>
-              ))}
+              <div className="mt-6 lg:mt-auto lg:pt-6">
+                <p className="text-[13px] font-medium text-ink-2 mb-2">Quick add</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXPENSE_CATEGORIES.slice(0, 6).map(c => (
+                    <Chip key={c} onClick={() => openNew(c)}>
+                      <Plus className="w-3 h-3" /> {c}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wide mt-6 mb-2">Quick add</p>
-            <div className="flex flex-wrap gap-1.5">
-              {EXPENSE_CATEGORIES.slice(0, 6).map(c => (
-                <button key={c} onClick={() => openNew(c)} className="px-2.5 py-1 rounded-full border border-[#e5e9f0] text-xs font-semibold text-[#20283b] hover:border-[#237a59] hover:text-[#237a59] transition-colors active:scale-95">
-                  + {c}
-                </button>
-              ))}
+            {/* Category breakdown */}
+            <div className="p-5 sm:p-6 min-w-0">
+              <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-ink">By category</h2>
+                  <p className="text-[13px] text-muted mt-0.5">Click a category to filter the list</p>
+                </div>
+                {category && (
+                  <Button size="xs" variant="ghost" icon={X} onClick={() => setCategory('')} className="tf-fade-in">Clear filter</Button>
+                )}
+              </div>
+              {loading ? (
+                <SkeletonRows rows={4} rowClassName="h-8" />
+              ) : sortedCats.length === 0 ? (
+                <EmptyState icon={PieChart} title="No expenses this month" compact className="py-6" />
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-x-8 gap-y-1">
+                  {sortedCats.map(c => {
+                    const active = category === c.category;
+                    const dim = !!category && !active;
+                    const share = summary.total > 0 ? Math.round((c.total / summary.total) * 100) : 0;
+                    return (
+                      <button
+                        key={c.category}
+                        onClick={() => setCategory(cur => cur === c.category ? '' : c.category)}
+                        aria-pressed={active}
+                        className={cn(
+                          'block w-full text-left rounded-lg px-2.5 py-2 -mx-2.5 transition-colors',
+                          active ? 'bg-primary-soft' : 'hover:bg-soft',
+                        )}
+                      >
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className={cn('font-medium truncate transition-colors', active ? 'text-primary' : dim ? 'text-muted' : 'text-ink')}>
+                            {c.category}
+                            <span className="ml-1.5 text-xs font-normal text-faint tabular-nums">{c.count}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums">
+                            <span className={cn('font-semibold', dim ? 'text-muted' : 'text-ink')}>{money(c.total)}</span>
+                            <span className="ml-1.5 text-xs text-faint">{share}%</span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 mt-1.5 rounded-full bg-subtle overflow-hidden">
+                          <div
+                            className={cn('h-full rounded-full transition-all duration-500 ease-out', active ? 'bg-primary' : dim ? 'bg-primary/20' : 'bg-primary/45')}
+                            style={{ width: `${(c.total / maxCat) * 100}%` }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
+        </Card>
 
-          {/* List */}
-          <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-            <div className="flex gap-3 mb-4 flex-wrap">
-              <div className="relative flex-1 min-w-48">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#798397]" />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search title or notes…"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]" />
+        {/* List */}
+        <Card padding="none">
+          <CardHeader
+            bordered
+            title="All expenses"
+            description={loading ? 'Loading…' : `${expenses.length} shown${category ? ` in ${category}` : ''}`}
+            actions={
+              <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+                <SearchInput value={search} onChange={setSearch} placeholder="Search title or notes…" inputSize="sm" wrapperClassName="flex-1 sm:w-60" />
+                <Select
+                  compact
+                  value={category}
+                  onChange={setCategory}
+                  options={[{ value: '', label: 'All categories' }, ...allCats.map(c => ({ value: c, label: c }))]}
+                  className="w-full sm:w-48"
+                />
               </div>
-              <Select
-                value={category}
-                onChange={setCategory}
-                options={[{ value: '', label: 'All categories' }, ...allCats.map(c => ({ value: c, label: c }))]}
-                className="w-48"
-              />
+            }
+          />
+
+          {loading ? (
+            <SkeletonRows rows={5} className="p-4 sm:p-5" />
+          ) : expenses.length === 0 ? (
+            <EmptyState
+              icon={Wallet}
+              title="No expenses found"
+              description={search || category ? 'Try clearing the search or category filter.' : `Nothing recorded for ${monthLabel(month)} yet.`}
+              action={<Button icon={Plus} onClick={() => openNew(category)}>Add expense</Button>}
+            />
+          ) : (
+            <div className="tf-fade-in">
+              <TableWrap flush>
+                <THead>
+                  <Th>Date</Th>
+                  <Th>Category</Th>
+                  <Th>Details</Th>
+                  <Th>Method</Th>
+                  <Th align="right">Amount</Th>
+                  <Th align="right"><span className="sr-only">Actions</span></Th>
+                </THead>
+                <TBody>
+                  {expenses.map(e => (
+                    <Tr key={e.id} className="group tf-list-in">
+                      <Td className="whitespace-nowrap text-muted">{formatDate(e.date)}</Td>
+                      <Td><Badge tone="primary">{e.category}</Badge></Td>
+                      <Td className="min-w-48">
+                        <p className="text-ink">{e.title || '—'}</p>
+                        {e.notes && <p className="text-xs text-muted mt-0.5">{e.notes}</p>}
+                      </Td>
+                      <Td className="text-muted whitespace-nowrap">{e.payment_method}</Td>
+                      <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(e.amount)}</Td>
+                      <Td align="right">
+                        <div className="flex justify-end gap-0.5">
+                          {e.receipt_url && <IconButton icon={Receipt} label="View receipt" size="sm" onClick={() => setReceipt(e.receipt_url!)} />}
+                          <IconButton icon={Pencil} label="Edit" size="sm" onClick={() => openEdit(e)} />
+                          <IconButton icon={Trash2} label="Delete" size="sm" variant="danger" onClick={() => setConfirmDel(e)} />
+                        </div>
+                      </Td>
+                    </Tr>
+                  ))}
+                </TBody>
+              </TableWrap>
             </div>
-
-            {loading ? (
-              <div className="space-y-2">{[...Array(5)].map((_, i) => <div key={i} className="h-12 bg-[#f5f7fb] rounded-lg animate-pulse" />)}</div>
-            ) : expenses.length === 0 ? (
-              <div className="py-16 text-center text-[#798397] tf-fade-in">
-                <Wallet className="w-10 h-10 mx-auto mb-3 opacity-25" />
-                <p className="text-sm">No expenses found</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-[#e5e9f0] tf-fade-in">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0]">
-                      {['Date', 'Category', 'Details', 'Method', 'Amount', ''].map((h, i) => (
-                        <th key={i} className={`px-4 py-3 text-[11px] font-bold text-[#798397] uppercase tracking-wide whitespace-nowrap ${i === 4 ? 'text-right' : 'text-left'}`}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#f0f2f5]">
-                    {expenses.map(e => (
-                      <tr key={e.id} className="hover:bg-[#f9fafb] transition-colors">
-                        <td className="px-4 py-3 whitespace-nowrap">{formatDate(e.date)}</td>
-                        <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full bg-[#eef3ff] text-[#3479e6] text-xs font-semibold whitespace-nowrap">{e.category}</span></td>
-                        <td className="px-4 py-3">
-                          <p className="text-[#20283b]">{e.title || '—'}</p>
-                          {e.notes && <p className="text-xs text-[#798397]">{e.notes}</p>}
-                        </td>
-                        <td className="px-4 py-3 text-[#798397]">{e.payment_method}</td>
-                        <td className="px-4 py-3 text-right font-bold tabular-nums">{money(e.amount)}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex justify-end gap-1">
-                            {e.receipt_url && (
-                              <button onClick={() => setReceipt(e.receipt_url!)} className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f5f7fb] hover:text-[#20283b] transition-colors" aria-label="View receipt"><Receipt className="w-3.5 h-3.5" /></button>
-                            )}
-                            <button onClick={() => openEdit(e)} className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f5f7fb] hover:text-[#20283b] transition-colors" aria-label="Edit"><Pencil className="w-3.5 h-3.5" /></button>
-                            <button onClick={() => setConfirmDel(e)} className="p-1.5 rounded-lg text-[#b32642] hover:bg-[#fff0f1] transition-colors" aria-label="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+          )}
+        </Card>
+      </PageBody>
 
       {/* Add / edit */}
-      <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editingId ? 'Edit Expense' : 'Add Expense'} maxWidth="max-w-lg">
+      <Modal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editingId ? 'Edit expense' : 'Add expense'}
+        icon={Wallet}
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>Cancel</Button>
+            <Button onClick={save} loading={saving}>{saving ? 'Saving…' : editingId ? 'Save changes' : 'Add expense'}</Button>
+          </>
+        }
+      >
         <div className="space-y-4">
-          <div>
-            <label className={labelCls}>Category *</label>
-            <div className="flex flex-wrap gap-1.5 mb-2">
+          <Field label="Category" required hint="Pick one or type a new category">
+            <div className="flex flex-wrap gap-1.5 mb-2.5">
               {allCats.map(c => (
-                <button key={c} type="button" onClick={() => setForm(f => ({ ...f, category: c }))}
-                  className={`px-2.5 py-1 rounded-full border text-xs font-semibold transition-all duration-150 active:scale-95 ${form.category === c ? 'bg-[#237a59] border-[#237a59] text-white' : 'border-[#e5e9f0] text-[#20283b] hover:border-[#237a59]'}`}>
-                  {c}
-                </button>
+                <Chip key={c} active={form.category === c} onClick={() => setForm(f => ({ ...f, category: c }))}>{c}</Chip>
               ))}
             </div>
-            <input value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value.slice(0, 60) }))} placeholder="Or type a new category" className={input} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelCls}>Amount (₹) *</label>
-              <input type="number" min="0" step="0.01" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} className={`${input} text-right font-bold tabular-nums`} />
-            </div>
-            <div>
-              <label className={labelCls}>Date</label>
+            <Input value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value.slice(0, 60) }))} placeholder="Or type a new category" />
+          </Field>
+          <FormGrid cols={2}>
+            <Field label="Amount" required>
+              <Input
+                type="number" min="0" step="0.01" inputMode="decimal" prefix="₹"
+                value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
+                className="text-right font-semibold tabular-nums"
+              />
+            </Field>
+            <Field label="Date">
               <DatePicker value={form.date} onChange={v => setForm(f => ({ ...f, date: v }))} clearable={false} max={today()} />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelCls}>Title</label>
-              <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value.slice(0, 150) }))} placeholder="e.g. Nov electricity bill" className={input} />
-            </div>
-            <div>
-              <label className={labelCls}>Method</label>
+            </Field>
+            <Field label="Title">
+              <Input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value.slice(0, 150) }))} placeholder="e.g. Nov electricity bill" />
+            </Field>
+            <Field label="Method">
               <Select value={form.payment_method} onChange={v => setForm(f => ({ ...f, payment_method: v }))} options={PAY_METHODS.map(m => ({ value: m, label: m }))} searchable={false} />
-            </div>
-          </div>
-          <div>
-            <label className={labelCls}>Notes</label>
-            <input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value.slice(0, 1000) }))} placeholder="Optional" className={input} />
-          </div>
+            </Field>
+          </FormGrid>
+          <Field label="Notes">
+            <Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value.slice(0, 1000) }))} placeholder="Optional" />
+          </Field>
           <ImageUpload
             label="Bill / Receipt Photo"
             folder="expenses"
@@ -285,32 +363,27 @@ export default function ExpensesPage() {
             onChange={url => setForm(f => ({ ...f, receipt_url: url }))}
             onRemoveExisting={() => setForm(f => ({ ...f, receipt_url: '' }))}
           />
-          <button onClick={save} disabled={saving}
-            className="w-full py-3 bg-[#237a59] hover:bg-[#1d6649] text-white font-bold rounded-xl text-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50">
-            {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Add Expense'}
-          </button>
         </div>
       </Modal>
 
-      <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)} title="Delete Expense?" maxWidth="max-w-sm">
-        {confirmDel && (
-          <div className="space-y-4">
-            <p className="text-sm text-[#20283b]">
-              <span className="font-semibold">{confirmDel.category}{confirmDel.title ? ` — ${confirmDel.title}` : ''}</span> ({money(confirmDel.amount)}, {formatDate(confirmDel.date)}) will be removed permanently.
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => setConfirmDel(null)} className="py-2.5 border border-[#e5e9f0] hover:bg-[#f5f7fb] rounded-lg text-sm font-semibold transition-colors">Cancel</button>
-              <button onClick={doDelete} disabled={deleting} className="py-2.5 bg-[#b32642] hover:bg-[#962036] text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50">
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
+      <ConfirmDialog
+        open={!!confirmDel}
+        onClose={() => setConfirmDel(null)}
+        onConfirm={doDelete}
+        loading={deleting}
+        title="Delete expense?"
+        confirmLabel="Delete"
+        message={delShown && (
+          <>
+            <span className="font-semibold text-ink">{delShown.category}{delShown.title ? ` — ${delShown.title}` : ''}</span>{' '}
+            (<span className="tabular-nums">{money(delShown.amount)}</span>, {formatDate(delShown.date)}) will be removed permanently.
+          </>
         )}
-      </Modal>
+      />
 
-      <Modal open={!!receipt} onClose={() => setReceipt(null)} title="Receipt" maxWidth="max-w-2xl">
+      <Modal open={!!receipt} onClose={() => setReceipt(null)} title="Receipt" icon={Receipt} size="2xl">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {receipt && <img src={receipt} alt="Receipt" className="w-full max-h-[70vh] object-contain rounded-lg" />}
+        {receiptShown && <img src={receiptShown} alt="Receipt" className="w-full max-h-[70vh] object-contain rounded-lg bg-subtle" />}
       </Modal>
     </div>
   );

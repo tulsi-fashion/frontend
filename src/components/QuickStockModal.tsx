@@ -1,9 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { PackagePlus } from 'lucide-react';
+import { Minus, PackagePlus, Plus } from 'lucide-react';
 import Modal from './ui/Modal';
+import Button, { IconButton } from './ui/Button';
+import Input from './ui/Input';
+import Field from './ui/Field';
 import { api } from '../lib/api';
-import { money } from '../lib/utils';
+import { cn, money } from '../lib/utils';
 import { showToast } from './ui/Toast';
 import { BillableProduct } from '../store/cartStore';
 
@@ -60,49 +63,67 @@ export default function QuickStockModal({ product, onClose, onUpdated }: {
   }
 
   return (
-    <Modal open={!!product} onClose={onClose} title="Update Stock" maxWidth="max-w-md">
+    <Modal
+      open={!!product}
+      onClose={onClose}
+      title="Update stock"
+      description="Add received units to this size"
+      icon={PackagePlus}
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button icon={PackagePlus} onClick={handleSave} loading={saving} disabled={addQty < 1}>
+            {saving ? 'Updating…' : 'Update stock'}
+          </Button>
+        </>
+      }
+    >
       {p && (
-        <div className="space-y-4">
-          <div className="flex gap-3 p-3 rounded-xl bg-[#f9fafb] border border-[#e5e9f0]">
+        <div className="space-y-5">
+          <div className="flex gap-3 p-3 rounded-xl bg-soft border border-line-soft">
             {p.photo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={p.photo_url} alt="" className="w-16 h-16 rounded-lg object-cover border border-[#e5e9f0] shrink-0" />
+              <img src={p.photo_url} alt="" className="w-16 h-16 rounded-lg object-cover border border-line shrink-0" />
             ) : (
-              <div className="w-16 h-16 rounded-lg bg-white border border-[#e5e9f0] flex items-center justify-center shrink-0">
-                <PackagePlus className="w-6 h-6 text-[#c3cad6]" />
+              <div className="w-16 h-16 rounded-lg bg-surface border border-line flex items-center justify-center shrink-0">
+                <PackagePlus className="w-6 h-6 text-faint" />
               </div>
             )}
             <div className="min-w-0 text-sm">
-              <p className="font-bold text-[#20283b] truncate">{p.name}</p>
-              <p className="text-xs text-[#798397] font-mono mt-0.5">{p.sku} · {p.barcode}</p>
-              <p className="text-xs text-[#798397] mt-0.5">Size <span className="font-semibold text-[#20283b]">{p.size}</span> · {money(p.selling_price)}</p>
+              <p className="font-semibold text-ink truncate">{p.name}</p>
+              <p className="text-xs text-muted font-mono mt-0.5 truncate">{p.sku} · {p.barcode}</p>
+              <p className="text-xs text-muted mt-1">
+                Size <span className="font-semibold text-ink">{p.size}</span> · <span className="tabular-nums">{money(p.selling_price)}</span>
+              </p>
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-lg border border-[#e5e9f0] py-2">
-              <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Current</p>
-              <p className={`text-lg font-black tabular-nums ${p.stock <= 0 ? 'text-[#b32642]' : 'text-[#20283b]'}`}>{p.stock}</p>
+            <div className="rounded-xl border border-line py-2.5">
+              <p className="text-xs font-medium text-muted">Current</p>
+              <p className={cn('text-lg font-bold tabular-nums mt-0.5', p.stock <= 0 ? 'text-danger' : 'text-ink')}>{p.stock}</p>
             </div>
-            <div className="rounded-lg border border-[#e5e9f0] py-2">
-              <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Adding</p>
-              <p className="text-lg font-black tabular-nums text-[#3479e6]">+{Math.max(0, addQty)}</p>
+            <div className="rounded-xl border border-line py-2.5">
+              <p className="text-xs font-medium text-muted">Adding</p>
+              <p key={addQty} className="text-lg font-bold tabular-nums text-ink mt-0.5 tf-fade-in">+{Math.max(0, addQty)}</p>
             </div>
-            <div className="rounded-lg border border-[#237a59]/30 bg-[#eaf5ef] py-2">
-              <p className="text-[10px] font-bold text-[#237a59] uppercase tracking-wide">New Stock</p>
-              <p className="text-lg font-black tabular-nums text-[#237a59] transition-all">{p.stock + Math.max(0, addQty)}</p>
+            <div className="rounded-xl border border-primary-line bg-primary-soft py-2.5">
+              <p className="text-xs font-medium text-primary">New stock</p>
+              <p key={addQty} className="text-lg font-bold tabular-nums text-primary mt-0.5 tf-fade-in">{p.stock + Math.max(0, addQty)}</p>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Quantity to add</label>
+          <Field label="Quantity to add">
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <IconButton
+                icon={Minus}
+                label="Decrease"
+                variant="secondary"
+                className="w-10 h-10"
                 onClick={() => setQty(String(Math.max(1, addQty - 1)))}
-                className="w-10 h-10 rounded-lg border border-[#e5e9f0] bg-white hover:bg-[#f5f7fb] font-bold text-[#20283b] transition-colors active:scale-95"
-              >−</button>
-              <input
+              />
+              <Input
                 ref={inputRef}
                 type="number"
                 inputMode="numeric"
@@ -111,25 +132,17 @@ export default function QuickStockModal({ product, onClose, onUpdated }: {
                 value={qty}
                 onChange={e => setQty(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSave(); } }}
-                className="flex-1 px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-center text-base font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
+                className="flex-1 text-center text-base font-semibold tabular-nums"
               />
-              <button
-                type="button"
+              <IconButton
+                icon={Plus}
+                label="Increase"
+                variant="secondary"
+                className="w-10 h-10"
                 onClick={() => setQty(String(addQty + 1))}
-                className="w-10 h-10 rounded-lg border border-[#e5e9f0] bg-white hover:bg-[#f5f7fb] font-bold text-[#20283b] transition-colors active:scale-95"
-              >+</button>
+              />
             </div>
-          </div>
-
-          <button
-            onClick={handleSave}
-            disabled={saving || addQty < 1}
-            className="w-full py-3 bg-[#237a59] hover:bg-[#1d6649] text-white font-bold rounded-xl text-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {saving
-              ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Updating…</>
-              : <><PackagePlus className="w-4 h-4" /> Update Stock</>}
-          </button>
+          </Field>
         </div>
       )}
     </Modal>

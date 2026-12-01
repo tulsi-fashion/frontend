@@ -11,7 +11,7 @@ import GlobalBarcodeScanner from '../../components/GlobalBarcodeScanner';
 function PageTransition({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   return (
-    <div key={pathname} className="tf-page-in">
+    <div key={pathname} className="tf-page-in pb-10">
       {children}
     </div>
   );
@@ -32,22 +32,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!mounted || !token) {
     return (
-      <div className="min-h-screen bg-[#f5f7fb] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-[#237a59]/30 border-t-[#237a59] rounded-full animate-spin" />
+      <div className="min-h-screen bg-canvas flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#f5f7fb]">
+    <div className="tf-print-flow flex h-screen overflow-hidden bg-canvas">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 h-screen">
+      <div className="tf-print-flow flex-1 flex flex-col min-w-0 h-screen">
         <MobileNav />
-        <main className="flex-1 overflow-y-auto overflow-x-hidden">
+        <main className="tf-print-flow flex-1 overflow-y-auto overflow-x-hidden">
           <Header />
-          <Suspense fallback={<div className="tf-page-in">{children}</div>}>
-            <PageTransition>{children}</PageTransition>
-          </Suspense>
+          <div className="tf-print-flow mx-auto w-full max-w-[1600px]">
+            <Suspense fallback={<div className="tf-page-in">{children}</div>}>
+              <PageTransition>{children}</PageTransition>
+            </Suspense>
+          </div>
         </main>
       </div>
       <Toast />

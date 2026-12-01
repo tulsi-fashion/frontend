@@ -1,13 +1,14 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, Plus, Truck, RefreshCw } from 'lucide-react';
+import { Plus, Truck, RefreshCw, Package, Wallet, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { money, formatDate } from '../../../lib/utils';
 import { VendorRow } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
+import {
+  PageHeader, PageBody, Card, Button, ButtonLink, IconButton, SearchInput, StatCard, Badge,
+  EmptyState, SkeletonRows, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../components/ui';
 import PurchaseFormModal from '../../../components/vendors/PurchaseFormModal';
 
 export default function VendorsPage() {
@@ -39,96 +40,88 @@ export default function VendorsPage() {
     { purchase: 0, paid: 0, due: 0 }
   );
 
-  const cards = [
-    { label: 'Vendors', value: String(vendors.length), cls: 'bg-[#eef3ff] text-[#3479e6]' },
-    { label: 'Total Purchased', value: money(totals.purchase), cls: 'bg-[#f9fafb] text-[#20283b]' },
-    { label: 'Total Paid', value: money(totals.paid), cls: 'bg-[#eaf5ef] text-[#16804a]' },
-    { label: 'Total Due', value: money(totals.due), cls: totals.due > 0 ? 'bg-[#fff0f1] text-[#b32642]' : 'bg-[#f9fafb] text-[#16804a]' },
-  ];
-
   return (
     <div>
-      <TopBar title="Vendors" />
-      <div className="p-6 space-y-5">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {cards.map(c => (
-            <div key={c.label} className={`rounded-xl border border-[#e5e9f0] p-4 ${c.cls.split(' ')[0]} tf-fade-in`}>
-              <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wide">{c.label}</p>
-              <p className={`text-xl font-black mt-1 tabular-nums ${c.cls.split(' ')[1]}`}>{loading ? '…' : c.value}</p>
-            </div>
-          ))}
+      <PageHeader
+        title="Vendors"
+        subtitle="Suppliers, purchases and outstanding dues"
+        actions={<Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>}
+      />
+      <PageBody>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard label="Vendors" value={vendors.length} icon={Truck} tone="primary" loading={loading} />
+          <StatCard label="Total purchased" value={money(totals.purchase)} icon={Package} tone="neutral" loading={loading} />
+          <StatCard label="Total paid" value={money(totals.paid)} icon={Wallet} tone="success" loading={loading} />
+          <StatCard
+            label="Total due"
+            value={totals.due > 0 ? money(totals.due) : 'Clear'}
+            icon={totals.due > 0 ? AlertCircle : CheckCircle2}
+            tone={totals.due > 0 ? 'danger' : 'success'}
+            loading={loading}
+          />
         </div>
 
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-          <div className="flex items-center gap-3 mb-4 flex-wrap">
-            <div className="relative flex-1 min-w-48">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#798397]" />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Search by vendor name or mobile…"
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-              />
-            </div>
-            <button onClick={() => load(search)} className="p-2.5 border border-[#e5e9f0] rounded-lg hover:bg-[#f5f7fb] text-[#798397] transition-colors" aria-label="Refresh">
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setPurchaseOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95"
-            >
-              <Plus className="w-4 h-4" /> New Purchase
-            </button>
+        <Card padding="none">
+          <div className="flex items-center gap-2 px-4 sm:px-5 py-4 border-b border-line-soft">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Search by vendor name or mobile…"
+              wrapperClassName="flex-1 min-w-0 sm:max-w-md"
+            />
+            <IconButton icon={RefreshCw} label="Refresh" variant="secondary" onClick={() => load(search)} />
           </div>
 
           {loading ? (
-            <div className="space-y-2">{[...Array(5)].map((_, i) => <div key={i} className="h-14 bg-[#f5f7fb] rounded-lg animate-pulse" />)}</div>
+            <SkeletonRows rows={5} className="p-4 sm:p-5" />
           ) : vendors.length === 0 ? (
-            <div className="py-16 text-center text-[#798397] tf-fade-in">
-              <Truck className="w-10 h-10 mx-auto mb-3 opacity-25" />
-              <p className="text-sm">{search ? 'No vendors match your search' : 'No vendors yet. Record a purchase to add one automatically.'}</p>
-            </div>
+            <EmptyState
+              icon={Truck}
+              title={search ? 'No vendors match your search' : 'No vendors yet'}
+              description={search ? 'Try a different name or mobile number.' : 'Record a purchase to add a vendor automatically.'}
+              action={!search && <Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>}
+            />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-[#e5e9f0] tf-fade-in">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0]">
-                    {['Vendor', 'Purchases', 'Total', 'Paid', 'Due', 'Last Purchase', ''].map((h, i) => (
-                      <th key={i} className={`px-4 py-3 text-[11px] font-bold text-[#798397] uppercase tracking-wide whitespace-nowrap ${i >= 1 && i <= 4 ? 'text-right' : 'text-left'}`}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f0f2f5]">
+            <div className="tf-fade-in">
+              <TableWrap flush>
+                <THead>
+                  <Th>Vendor</Th>
+                  <Th align="right">Purchases</Th>
+                  <Th align="right">Total</Th>
+                  <Th align="right">Paid</Th>
+                  <Th align="right">Due</Th>
+                  <Th>Last purchase</Th>
+                  <Th align="right"><span className="sr-only">Actions</span></Th>
+                </THead>
+                <TBody>
                   {vendors.map(v => (
-                    <tr key={v.id} onClick={() => router.push(`/vendors/${v.id}`)} className="hover:bg-[#f9fafb] cursor-pointer transition-colors">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[#20283b]">{v.name}</p>
-                        <p className="text-xs text-[#798397] font-mono">{v.phone}</p>
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">{v.purchase_count}</td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums">{money(v.total_purchase)}</td>
-                      <td className="px-4 py-3 text-right text-[#16804a] font-semibold tabular-nums">{money(v.total_paid)}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {v.due > 0 ? <span className="font-bold text-[#b32642]">{money(v.due)}</span> : <span className="text-[#16804a] font-semibold">Clear</span>}
-                      </td>
-                      <td className="px-4 py-3 text-[#798397] whitespace-nowrap">{v.last_purchase_date ? formatDate(v.last_purchase_date) : '—'}</td>
-                      <td className="px-4 py-3 text-right">
-                        <Link
-                          href={`/vendors/${v.id}`}
-                          onClick={e => e.stopPropagation()}
-                          className="inline-block px-3 py-1.5 bg-[#20273d] hover:bg-[#2d3650] text-white text-xs font-semibold rounded-lg transition-colors"
-                        >
+                    <Tr key={v.id} onClick={() => router.push(`/vendors/${v.id}`)} className="tf-list-in">
+                      <Td>
+                        <p className="font-medium text-ink whitespace-nowrap">{v.name}</p>
+                        <p className="text-xs text-muted font-mono">{v.phone}</p>
+                      </Td>
+                      <Td align="right" className="tabular-nums">{v.purchase_count}</Td>
+                      <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(v.total_purchase)}</Td>
+                      <Td align="right" className="font-semibold text-success tabular-nums whitespace-nowrap">{money(v.total_paid)}</Td>
+                      <Td align="right" className="whitespace-nowrap">
+                        {v.due > 0
+                          ? <span className="font-semibold text-danger tabular-nums">{money(v.due)}</span>
+                          : <Badge tone="success" dot>Clear</Badge>}
+                      </Td>
+                      <Td className="text-muted whitespace-nowrap">{v.last_purchase_date ? formatDate(v.last_purchase_date) : '—'}</Td>
+                      <Td align="right">
+                        <ButtonLink href={`/vendors/${v.id}`} size="xs" variant="secondary" onClick={e => e.stopPropagation()}>
                           View
-                        </Link>
-                      </td>
-                    </tr>
+                        </ButtonLink>
+                      </Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
+                </TBody>
+              </TableWrap>
             </div>
           )}
-        </div>
-      </div>
+        </Card>
+      </PageBody>
 
       <PurchaseFormModal open={purchaseOpen} onClose={() => setPurchaseOpen(false)} onSaved={() => load(search)} />
     </div>

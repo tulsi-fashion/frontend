@@ -1,17 +1,25 @@
 'use client';
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import Link from 'next/link';
-import { Search, RefreshCw, Eye, Pencil, SlidersHorizontal, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { RefreshCw, Eye, Pencil, X, ChevronLeft, ChevronRight, ReceiptText, IndianRupee, AlertCircle, Plus } from 'lucide-react';
 import { api } from '../../../lib/api';
-import { money, formatDate, today } from '../../../lib/utils';
+import { money, formatDate, today, cn } from '../../../lib/utils';
 import { Sale } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
-import DatePicker from '../../../components/ui/DatePicker';
-import Select from '../../../components/ui/Select';
+import {
+  PageHeader, PageBody, ButtonLink, IconButton, Button, SearchInput, Card, Badge, StatusBadge, StatCard,
+  EmptyState, SkeletonRows, Chip, Select, Tabs, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../components/ui';
+
+const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
+const DATE_PRESETS: { label: string; from: () => string }[] = [
+  { label: 'Today', from: () => today() },
+  { label: 'Last 7 days', from: () => daysAgo(7) },
+  { label: 'Last 30 days', from: () => daysAgo(30) },
+  { label: 'This month', from: () => monthStart() },
+];
 
 const PAYMENT_STATUSES = [
-  { value: '', label: 'All statuses' },
+  { value: '', label: 'All bills' },
   { value: 'paid', label: 'Paid' },
   { value: 'partial', label: 'Partial' },
   { value: 'due', label: 'Due' },
@@ -30,7 +38,6 @@ export default function BillsHistoryPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
-  const [advOpen, setAdvOpen] = useState(false);
 
   const query = useMemo(() => {
     const params = new URLSearchParams();
@@ -70,254 +77,221 @@ export default function BillsHistoryPage() {
     setFrom('');
     setTo('');
     setPaymentStatus('');
-    setAdvOpen(false);
   }
 
   const activeFilterCount = [search.trim(), from, to, paymentStatus].filter(Boolean).length;
 
-  function statusChip(s: Sale['payment_status']) {
-    const cfg = {
-      paid: { bg: 'bg-[#e6f5eb]', text: 'text-[#16804a]' },
-      partial: { bg: 'bg-[#fef3cd]', text: 'text-[#8a6d1e]' },
-      due: { bg: 'bg-[#fff0f1]', text: 'text-[#b32642]' },
-    }[s] || { bg: 'bg-[#f5f7fb]', text: 'text-[#798397]' };
-    return (
-      <span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wide ${cfg.bg} ${cfg.text}`}>
-        {s}
-      </span>
-    );
-  }
-
   const totalRevenue = bills.reduce((s, b) => s + Number(b.total || 0), 0);
   const totalDue = bills.reduce((s, b) => s + Number(b.amount_due || 0), 0);
 
+  const pageItems = Array.from({ length: totalPages }, (_, i) => i + 1)
+    .filter(n => n === 1 || n === totalPages || Math.abs(n - page) <= 1)
+    .reduce<(number | 'dots')[]>((acc, n, i, arr) => {
+      if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('dots');
+      acc.push(n);
+      return acc;
+    }, []);
+
   return (
     <div>
-      <TopBar title="Bill History" />
+      <PageHeader
+        title="Bill history"
+        subtitle="Search, filter and open past bills"
+        actions={<ButtonLink href="/billing" icon={Plus}>New bill</ButtonLink>}
+      />
 
-      <div className="p-6 space-y-5">
+      <PageBody>
         {/* Quick stats */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="bg-white border border-[#e5e9f0] rounded-xl px-4 py-3">
-            <p className="text-[10px] font-bold text-[#798397] uppercase tracking-wide">Bills (in view)</p>
-            <p className="text-2xl font-black text-[#20283b] mt-1 tabular-nums">{bills.length} / {total}</p>
-          </div>
-          <div className="bg-[#eaf5ef] border border-[#c3e6cf] rounded-xl px-4 py-3">
-            <p className="text-[10px] font-bold text-[#16804a] uppercase tracking-wide">Revenue (in view)</p>
-            <p className="text-2xl font-black text-[#16804a] mt-1 tabular-nums">{money(totalRevenue)}</p>
-          </div>
-          <div className={`${totalDue > 0 ? 'bg-[#fff0f1] border-[#f5c2c7]' : 'bg-white border-[#e5e9f0]'} border rounded-xl px-4 py-3`}>
-            <p className={`text-[10px] font-bold uppercase tracking-wide ${totalDue > 0 ? 'text-[#b32642]' : 'text-[#798397]'}`}>Due (in view)</p>
-            <p className={`text-2xl font-black mt-1 tabular-nums ${totalDue > 0 ? 'text-[#b32642]' : 'text-[#20283b]'}`}>{money(totalDue)}</p>
-          </div>
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
+          <StatCard label="Bills in view" icon={ReceiptText} tone="neutral" loading={loading && bills.length === 0} value={<>{bills.length} <span className="text-base font-medium text-muted">/ {total}</span></>} />
+          <StatCard label="Revenue in view" icon={IndianRupee} tone="success" loading={loading && bills.length === 0} value={money(totalRevenue)} />
+          <StatCard
+            label="Due in view"
+            icon={AlertCircle}
+            tone={totalDue > 0 ? 'danger' : 'neutral'}
+            loading={loading && bills.length === 0}
+            value={<span className={cn('transition-colors', totalDue > 0 && 'text-danger')}>{money(totalDue)}</span>}
+          />
         </div>
 
-        {/* Search + advanced filter toggle */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-50">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#798397]" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search by invoice no, customer name, or phone…"
-              className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#e5e9f0] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]"
-            />
+        <Card padding="none">
+          {/* Status tabs */}
+          <div className="px-5 pt-3">
+            <Tabs value={paymentStatus} onChange={setPaymentStatus} options={PAYMENT_STATUSES} />
           </div>
-          <button
-            onClick={() => setAdvOpen(o => !o)}
-            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-semibold transition-colors ${advOpen || activeFilterCount > 1 ? 'bg-[#237a59] text-white border-[#237a59]' : 'bg-white text-[#20283b] border-[#e5e9f0] hover:bg-[#f5f7fb]'}`}
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-            Advanced
-            {activeFilterCount > 1 && (
-              <span className={`inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-[10px] font-black ${advOpen ? 'bg-white text-[#237a59]' : 'bg-[#237a59] text-white'}`}>
-                {activeFilterCount - (search.trim() ? 1 : 0)}
-              </span>
-            )}
-          </button>
-          {activeFilterCount > 0 && (
-            <button onClick={clearFilters} className="flex items-center gap-1 px-3 py-2.5 text-xs text-[#b32642] font-semibold hover:underline">
-              <X className="w-3.5 h-3.5" /> Clear
-            </button>
-          )}
-          <button onClick={load} className="p-2.5 border border-[#e5e9f0] rounded-lg hover:bg-[#f5f7fb] text-[#798397] bg-white transition-colors">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
 
-        {/* Advanced filter panel */}
-        <div className={`grid transition-all duration-200 ease-out ${advOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-          <div className="overflow-hidden">
-            <div className="bg-white border border-[#e5e9f0] rounded-xl p-4 grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">From Date</label>
-                <DatePicker value={from} onChange={v => setFrom(v)} placeholder="Any" clearable />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">To Date</label>
-                <DatePicker value={to} onChange={v => setTo(v)} placeholder="Any" clearable />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5">Payment Status</label>
-                <Select value={paymentStatus} onChange={setPaymentStatus} options={PAYMENT_STATUSES} />
-              </div>
-              <div className="sm:col-span-3 flex items-center gap-2 flex-wrap pt-1">
-                <button
-                  onClick={() => { setFrom(today()); setTo(today()); }}
-                  className="px-2.5 py-1 rounded-md text-xs font-semibold text-[#3479e6] bg-[#eaf0fc] hover:bg-[#d9e5f9]"
-                >Today</button>
-                <button
-                  onClick={() => {
-                    const d = new Date(); d.setDate(d.getDate() - 7);
-                    setFrom(d.toISOString().slice(0, 10)); setTo(today());
-                  }}
-                  className="px-2.5 py-1 rounded-md text-xs font-semibold text-[#3479e6] bg-[#eaf0fc] hover:bg-[#d9e5f9]"
-                >Last 7 days</button>
-                <button
-                  onClick={() => {
-                    const d = new Date(); d.setDate(d.getDate() - 30);
-                    setFrom(d.toISOString().slice(0, 10)); setTo(today());
-                  }}
-                  className="px-2.5 py-1 rounded-md text-xs font-semibold text-[#3479e6] bg-[#eaf0fc] hover:bg-[#d9e5f9]"
-                >Last 30 days</button>
-                <button
-                  onClick={() => {
-                    const d = new Date(); const first = new Date(d.getFullYear(), d.getMonth(), 1);
-                    setFrom(first.toISOString().slice(0, 10)); setTo(today());
-                  }}
-                  className="px-2.5 py-1 rounded-md text-xs font-semibold text-[#3479e6] bg-[#eaf0fc] hover:bg-[#d9e5f9]"
-                >This month</button>
-              </div>
+          {/* Toolbar */}
+          <div className="p-4 border-b border-line-soft space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Search invoice no, customer or phone…"
+                inputSize="sm"
+                wrapperClassName="flex-1 min-w-[220px]"
+              />
+              <DatePicker value={from} onChange={v => setFrom(v)} placeholder="From date" clearable compact className="w-[150px]" />
+              <DatePicker value={to} onChange={v => setTo(v)} placeholder="To date" clearable compact className="w-[150px]" />
+              {activeFilterCount > 0 && (
+                <Button size="sm" variant="ghost" icon={X} onClick={clearFilters} className="tf-fade-in">
+                  Clear{activeFilterCount > 1 ? ` (${activeFilterCount})` : ''}
+                </Button>
+              )}
+              <IconButton icon={RefreshCw} label="Refresh" variant="secondary" onClick={load} className={cn(loading && '[&_svg]:animate-spin')} />
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {DATE_PRESETS.map(p => {
+                const active = !!from && from === p.from() && to === today();
+                return (
+                  <Chip key={p.label} active={active} onClick={() => { setFrom(p.from()); setTo(today()); }}>
+                    {p.label}
+                  </Chip>
+                );
+              })}
             </div>
           </div>
-        </div>
 
-        {/* Table */}
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm">
+          {/* Table */}
           {loading ? (
-            <div className="p-6 space-y-2">
-              {[...Array(6)].map((_, i) => <div key={i} className="h-12 bg-[#f5f7fb] rounded animate-pulse" />)}
+            <div className="p-4">
+              <SkeletonRows rows={6} />
             </div>
           ) : bills.length === 0 ? (
-            <div className="py-16 text-center text-[#798397]">
-              <p className="text-sm">No bills found{activeFilterCount > 0 ? ' for the current filters' : ''}.</p>
-            </div>
+            <EmptyState
+              icon={ReceiptText}
+              title="No bills found"
+              description={activeFilterCount > 0 ? 'Nothing matches the current filters.' : 'Bills you create will show up here.'}
+              action={activeFilterCount > 0 ? <Button variant="secondary" size="sm" icon={X} onClick={clearFilters}>Clear filters</Button> : undefined}
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0]">
-                    {['Invoice', 'Date', 'Customer', 'Phone', 'Items', 'Total', 'Paid', 'Due', 'Status', ''].map(h => (
-                      <th key={h} className="px-4 py-3 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide whitespace-nowrap">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f0f2f5]">
-                  {bills.map(b => (
-                    <tr key={b.id} className="hover:bg-[#f9fafb] transition-colors">
-                      <td className="px-4 py-3 font-mono text-xs font-bold text-[#3479e6] whitespace-nowrap">
-                        {b.invoice_no}
-                        {Number(b.edit_count) > 0 && (
-                          <span title={`Edited ${b.edit_count} time(s)`} className="ml-1.5 font-sans text-[9px] font-bold text-[#9a5f10] bg-[#fff6e8] px-1.5 py-0.5 rounded-full align-middle">EDITED</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-[#798397] whitespace-nowrap">{formatDate(b.date)}</td>
-                      <td className="px-4 py-3 font-semibold text-[#20283b]">{b.customer_name || '—'}</td>
-                      <td className="px-4 py-3 text-[#798397]">{b.customer_phone ? `+91 ${b.customer_phone}` : '—'}</td>
-                      <td className="px-4 py-3 text-[#798397] text-center tabular-nums">{Array.isArray(b.items) ? b.items.length : '—'}</td>
-                      <td className="px-4 py-3 font-bold text-[#20283b] tabular-nums whitespace-nowrap">{money(b.total)}</td>
-                      <td className="px-4 py-3 text-[#16804a] tabular-nums whitespace-nowrap">{money(b.amount_paid)}</td>
-                      <td className={`px-4 py-3 font-bold tabular-nums whitespace-nowrap ${Number(b.amount_due) > 0 ? 'text-[#b32642]' : 'text-[#798397]'}`}>{money(b.amount_due)}</td>
-                      <td className="px-4 py-3">{statusChip(b.payment_status)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <Link
-                            href={`/bills/${b.id}`}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#3479e6] hover:bg-[#2a65c4] text-white text-xs font-semibold rounded-lg transition-all duration-150 active:scale-95"
-                          >
-                            <Eye className="w-3.5 h-3.5" /> View
-                          </Link>
-                          <Link
-                            href={`/bills/${b.id}/edit`}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#e5e9f0] bg-white hover:bg-[#f5f7fb] hover:border-[#237a59]/40 text-[#20283b] text-xs font-semibold rounded-lg transition-all duration-150 active:scale-95"
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Edit
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+            {/* Phone: card list */}
+            <ul className="sm:hidden divide-y divide-line-soft tf-fade-in">
+              {bills.map((b, i) => (
+                <li key={b.id} className="px-4 py-3.5 tf-list-in" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-[13px] font-semibold text-primary">{b.invoice_no}</span>
+                        {Number(b.edit_count) > 0 && <Badge tone="warning">Edited</Badge>}
+                      </div>
+                      <p className="text-sm font-medium text-ink mt-1 truncate">{b.customer_name || '—'}</p>
+                      <p className="text-xs text-muted mt-0.5 tabular-nums">
+                        {formatDate(b.date)}{b.customer_phone ? ` · +91 ${b.customer_phone}` : ''}
+                        {Array.isArray(b.items) ? ` · ${b.items.length} item${b.items.length !== 1 ? 's' : ''}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[15px] font-semibold text-ink tabular-nums">{money(b.total)}</p>
+                      <div className="mt-1"><StatusBadge status={b.payment_status} /></div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 mt-3">
+                    <p className="text-xs text-muted tabular-nums">
+                      Paid <span className="text-success font-medium">{money(b.amount_paid)}</span>
+                      {Number(b.amount_due) > 0 && <> · Due <span className="text-danger font-semibold">{money(b.amount_due)}</span></>}
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <ButtonLink href={`/bills/${b.id}`} size="xs" variant="soft" icon={Eye}>View</ButtonLink>
+                      <ButtonLink href={`/bills/${b.id}/edit`} size="xs" variant="secondary" icon={Pencil}>Edit</ButtonLink>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {/* Tablet / desktop: table */}
+            <TableWrap flush className="hidden sm:block tf-fade-in">
+              <THead>
+                <Th>Invoice</Th>
+                <Th>Date</Th>
+                <Th>Customer</Th>
+                <Th>Phone</Th>
+                <Th align="center">Items</Th>
+                <Th align="right">Total</Th>
+                <Th align="right">Paid</Th>
+                <Th align="right">Due</Th>
+                <Th>Status</Th>
+                <Th align="right"><span className="sr-only">Actions</span></Th>
+              </THead>
+              <TBody>
+                {bills.map((b, i) => (
+                  <Tr key={b.id} className="tf-list-in" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
+                    <Td className="whitespace-nowrap">
+                      <span className="font-mono text-[13px] font-semibold text-primary">{b.invoice_no}</span>
+                      {Number(b.edit_count) > 0 && (
+                        <span title={`Edited ${b.edit_count} time(s)`} className="ml-2 align-middle">
+                          <Badge tone="warning">Edited</Badge>
+                        </span>
+                      )}
+                    </Td>
+                    <Td className="whitespace-nowrap text-muted">{formatDate(b.date)}</Td>
+                    <Td className="font-medium text-ink whitespace-nowrap">{b.customer_name || '—'}</Td>
+                    <Td className="whitespace-nowrap text-muted tabular-nums">{b.customer_phone ? `+91 ${b.customer_phone}` : '—'}</Td>
+                    <Td align="center" className="tabular-nums text-muted">{Array.isArray(b.items) ? b.items.length : '—'}</Td>
+                    <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(b.total)}</Td>
+                    <Td align="right" className="text-success tabular-nums whitespace-nowrap">{money(b.amount_paid)}</Td>
+                    <Td align="right" className={cn('tabular-nums whitespace-nowrap', Number(b.amount_due) > 0 ? 'font-semibold text-danger' : 'text-faint')}>{money(b.amount_due)}</Td>
+                    <Td><StatusBadge status={b.payment_status} /></Td>
+                    <Td align="right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <ButtonLink href={`/bills/${b.id}`} size="xs" variant="soft" icon={Eye}>View</ButtonLink>
+                        <ButtonLink href={`/bills/${b.id}/edit`} size="xs" variant="secondary" icon={Pencil}>Edit</ButtonLink>
+                      </div>
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </TableWrap>
+            </>
           )}
 
           {/* Pagination */}
           {!loading && total > 0 && (
-            <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-3 border-t border-[#eef1f6] bg-[#fafbfd] text-sm">
-              <span className="text-xs text-[#798397]">
-                Showing <span className="font-bold text-[#20283b] tabular-nums">{Math.min((page - 1) * limit + 1, total)}–{Math.min(page * limit, total)}</span>
-                {' '}of <span className="font-bold text-[#20283b] tabular-nums">{total}</span>
+            <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-3 border-t border-line-soft bg-soft rounded-b-2xl text-sm">
+              <span className="text-xs text-muted">
+                Showing <span className="font-semibold text-ink tabular-nums">{Math.min((page - 1) * limit + 1, total)}–{Math.min(page * limit, total)}</span>
+                {' '}of <span className="font-semibold text-ink tabular-nums">{total}</span>
               </span>
               <div className="flex items-center gap-4 flex-wrap">
                 <div className="flex items-center gap-1">
-                  <button
-                    disabled={page <= 1}
-                    onClick={() => setPage(p => Math.max(1, p - 1))}
-                    className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-90"
-                    aria-label="Previous page"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  {Array.from({ length: totalPages }, (_, i) => i + 1)
-                    .filter(n => n === 1 || n === totalPages || Math.abs(n - page) <= 1)
-                    .reduce<(number | 'dots')[]>((acc, n, i, arr) => {
-                      if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('dots');
-                      acc.push(n);
-                      return acc;
-                    }, [])
-                    .map((n, i) =>
-                      n === 'dots' ? (
-                        <span key={`d${i}`} className="px-1 text-xs text-[#98a2b6]">...</span>
-                      ) : (
-                        <button
-                          key={n}
-                          onClick={() => setPage(n)}
-                          className={`min-w-7 h-7 rounded-lg text-xs font-bold transition-all active:scale-90 ${
-                            page === n
-                              ? 'bg-[#237a59] text-white shadow-sm'
-                              : 'text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b]'
-                          }`}
-                        >
-                          {n}
-                        </button>
-                      )
-                    )}
-                  <button
-                    disabled={page >= totalPages}
-                    onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                    className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-90"
-                    aria-label="Next page"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                  <IconButton icon={ChevronLeft} label="Previous page" size="sm" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} />
+                  {pageItems.map((n, i) =>
+                    n === 'dots' ? (
+                      <span key={`d${i}`} className="px-1 text-xs text-faint">…</span>
+                    ) : (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setPage(n)}
+                        aria-current={page === n ? 'page' : undefined}
+                        className={cn(
+                          'min-w-7 h-7 px-1.5 rounded-lg text-xs font-semibold tabular-nums transition-all duration-150 active:scale-90',
+                          page === n ? 'bg-primary text-white shadow-sm' : 'text-muted hover:bg-subtle hover:text-ink',
+                        )}
+                      >
+                        {n}
+                      </button>
+                    ),
+                  )}
+                  <IconButton icon={ChevronRight} label="Next page" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))} />
                 </div>
-                <div className="flex items-center gap-2 text-xs text-[#798397]">
-                  <label className="font-semibold uppercase tracking-wide whitespace-nowrap">Rows per page</label>
-                  <div className="w-24">
-                    <Select
-                      value={String(limit)}
-                      onChange={v => setLimit(Number(v))}
-                      options={[10, 25, 50, 100].map(n => ({ value: String(n), label: String(n) }))}
-                      searchable={false}
-                    />
-                  </div>
+                <div className="flex items-center gap-2 text-xs text-muted">
+                  <span className="whitespace-nowrap">Rows per page</span>
+                  <Select
+                    value={String(limit)}
+                    onChange={v => setLimit(Number(v))}
+                    options={[10, 25, 50, 100].map(n => ({ value: String(n), label: String(n) }))}
+                    searchable={false}
+                    compact
+                    className="w-20"
+                  />
                 </div>
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </Card>
+      </PageBody>
     </div>
   );
 }

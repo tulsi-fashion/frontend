@@ -1,14 +1,35 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, Loader2, Lock, ShieldCheck, Store, Save, X as XIcon } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldCheck, Store, Save, X as XIcon } from 'lucide-react';
 import { api } from '../../../lib/api';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
 import { Shop } from '../../../types';
+import {
+  Button, Input, Textarea, Field, FormGrid, Card, CardFooter,
+  PageHeader, PageBody, showToast,
+} from '../../../components/ui';
 
-const inputCls =
-  'w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder:text-[#c2cad6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]';
-const labelCls = 'block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5';
+/** Two-column settings row: explanation on the left, form card on the right (stacks on mobile). */
+function SettingsSection({ icon: Icon, title, description, children }: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] gap-4 lg:gap-10 py-6 first:pt-0 last:pb-0">
+      <div className="flex lg:flex-col items-start gap-3">
+        <span className="w-10 h-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
+          <Icon className="w-5 h-5" />
+        </span>
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+          <p className="text-[13px] text-muted mt-1 leading-relaxed">{description}</p>
+        </div>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
 
 export default function SettingsPage() {
   const [form, setForm] = useState({ current: '', newPw: '', confirm: '' });
@@ -96,191 +117,177 @@ export default function SettingsPage() {
       <button
         type="button"
         tabIndex={-1}
+        aria-label={show[field] ? 'Hide password' : 'Show password'}
         onClick={() => setShow(s => ({ ...s, [field]: !s[field] }))}
-        className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-[#98a2b6] hover:text-[#20283b] transition-colors"
+        className="p-1.5 rounded-md text-faint hover:text-ink hover:bg-subtle transition-colors"
       >
         <Icon className="w-4 h-4" />
       </button>
     );
   }
 
+  // first failing rule for the new password (shown as a live hint)
+  const pwRules = [
+    { ok: form.newPw.length >= 8, label: 'At least 8 characters' },
+    { ok: !/\s/.test(form.newPw), label: 'No spaces' },
+    { ok: form.current.length === 0 || form.newPw !== form.current, label: 'Different from current password' },
+  ];
+  const pwFail = form.newPw ? pwRules.find(r => !r.ok) : undefined;
+  const confirmMismatch = !!form.confirm && form.newPw !== form.confirm;
+  const confirmOk = !!form.confirm && form.newPw === form.confirm && form.confirm.length >= 8;
+
+  const pwDisabled =
+    saving ||
+    !form.current ||
+    form.newPw.length < 8 ||
+    /\s/.test(form.newPw) ||
+    form.newPw === form.current ||
+    form.newPw !== form.confirm;
+
   return (
     <div>
-      <TopBar title="Settings" />
+      <PageHeader title="Settings" subtitle="Shop details and account security" />
 
-      <div className="p-6 flex flex-col lg:flex-row gap-5 items-start">
-        {/* Shop Branding */}
-        <div className="flex-1 w-full max-w-lg bg-white rounded-2xl border border-[#e5e9f0] shadow-sm overflow-hidden">
-          <div className="flex items-center gap-3 px-6 py-4 bg-[#f9fafc] border-b border-[#eef1f6]">
-            <span className="w-10 h-10 rounded-xl bg-[#eaf5ef] text-[#237a59] flex items-center justify-center">
-              <Store className="w-5 h-5" />
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-[#20283b]">Shop Details</h2>
-              <p className="text-xs text-[#798397]">Appears on bills and invoices</p>
-            </div>
-          </div>
+      <PageBody>
+        <div className="max-w-5xl divide-y divide-line">
+          {/* Shop Branding */}
+          <SettingsSection
+            icon={Store}
+            title="Shop details"
+            description="Your shop name, contact and GSTIN. These appear in the header of every bill and invoice you share."
+          >
+          <Card padding="none" className="tf-fade-in">
+            <form onSubmit={handleShopSave}>
+              <div className="p-5 space-y-4">
+                <Field label="Shop name" required>
+                  <Input
+                    value={shop.name}
+                    onChange={e => setShop(s => ({ ...s, name: e.target.value }))}
+                    placeholder="Tulshi Fashion"
+                    disabled={!shopLoaded}
+                  />
+                </Field>
 
-          <form onSubmit={handleShopSave} className="p-6 space-y-4">
-            <div>
-              <label className={labelCls}>Shop Name *</label>
-              <input
-                value={shop.name}
-                onChange={e => setShop(s => ({ ...s, name: e.target.value }))}
-                placeholder="Tulshi Fashion"
-                disabled={!shopLoaded}
-                className={inputCls}
-              />
-            </div>
+                <FormGrid cols={2}>
+                  <Field label="Phone">
+                    <Input
+                      prefix="+91"
+                      className="pl-11 tabular-nums"
+                      value={shop.phone}
+                      onChange={e => setShop(s => ({ ...s, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                      placeholder="10-digit number"
+                      inputMode="numeric"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
+                      disabled={!shopLoaded}
+                    />
+                  </Field>
+                  <Field label="GSTIN">
+                    <Input
+                      value={shop.gstin}
+                      onChange={e => setShop(s => ({ ...s, gstin: e.target.value }))}
+                      placeholder="22AAAAA0000A1Z5"
+                      disabled={!shopLoaded}
+                      className="font-mono"
+                    />
+                  </Field>
+                </FormGrid>
 
-            <div>
-              <label className={labelCls}>Phone</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-[#798397] select-none pointer-events-none">+91</span>
-                <input
-                  value={shop.phone}
-                  onChange={e => setShop(s => ({ ...s, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                  placeholder="10-digit number"
-                  inputMode="numeric"
-                  pattern="[0-9]{10}"
-                  maxLength={10}
-                  disabled={!shopLoaded}
-                  className={`${inputCls} pl-11`}
-                />
+                <Field label="Shop address" hint={'Shown as "Bill from" on invoices. Line breaks are preserved.'}>
+                  <Textarea
+                    value={shop.address}
+                    onChange={e => setShop(s => ({ ...s, address: e.target.value }))}
+                    placeholder={`Street / Building\nCity, State PIN\nCountry`}
+                    disabled={!shopLoaded}
+                    rows={4}
+                    className="resize-none leading-relaxed"
+                  />
+                </Field>
               </div>
-            </div>
+              <CardFooter>
+                <Button
+                  type="submit"
+                  icon={Save}
+                  loading={shopSaving}
+                  disabled={!shopLoaded || !shop.name.trim()}
+                  className="w-full sm:w-auto"
+                >
+                  {shopSaving ? 'Saving…' : 'Save shop details'}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+          </SettingsSection>
 
-            <div>
-              <label className={labelCls}>Shop Address</label>
-              <textarea
-                value={shop.address}
-                onChange={e => setShop(s => ({ ...s, address: e.target.value }))}
-                placeholder={`Street / Building\nCity, State PIN\nCountry`}
-                disabled={!shopLoaded}
-                rows={4}
-                className={`${inputCls} resize-none leading-relaxed`}
-              />
-              <p className="text-[11px] text-[#798397] mt-1">Shown as "BILL FROM" on invoices. Line breaks are preserved.</p>
-            </div>
+          {/* Change Password */}
+          <SettingsSection
+            icon={ShieldCheck}
+            title="Change password"
+            description="Use at least 8 characters with no spaces. You stay signed in on this device after changing it."
+          >
+          <Card padding="none" className="tf-fade-in">
+            <form onSubmit={handleSubmit}>
+              <div className="p-5 space-y-4">
+                <Field label="Current password" required>
+                  <Input
+                    type={show.current ? 'text' : 'password'}
+                    value={form.current}
+                    onChange={set('current')}
+                    placeholder="Enter current password"
+                    autoComplete="current-password"
+                    suffix={eyeBtn('current')}
+                  />
+                </Field>
 
-            <div>
-              <label className={labelCls}>GSTIN</label>
-              <input
-                value={shop.gstin}
-                onChange={e => setShop(s => ({ ...s, gstin: e.target.value }))}
-                placeholder="22AAAAA0000A1Z5"
-                disabled={!shopLoaded}
-                className={inputCls}
-              />
-            </div>
+                <Field
+                  label="New password"
+                  required
+                  error={pwFail ? (
+                    <span className="inline-flex items-center gap-1.5"><XIcon className="w-3.5 h-3.5" />{pwFail.label}</span>
+                  ) : undefined}
+                >
+                  <Input
+                    type={show.newPw ? 'text' : 'password'}
+                    value={form.newPw}
+                    onChange={set('newPw')}
+                    placeholder="At least 8 characters"
+                    autoComplete="new-password"
+                    invalid={!!pwFail}
+                    suffix={eyeBtn('newPw')}
+                  />
+                </Field>
 
-            <div className="pt-2">
-              <button
-                disabled={shopSaving || !shopLoaded || !shop.name.trim()}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-[#237a59] text-white text-sm font-semibold hover:bg-[#1c6348] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[.98]"
-              >
-                {shopSaving ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</> : <><Save className="w-4 h-4" /> Save Shop Details</>}
-              </button>
-            </div>
-          </form>
+                <Field
+                  label="Confirm new password"
+                  required
+                  error={confirmMismatch ? 'Passwords do not match' : undefined}
+                  hint={confirmOk ? (
+                    <span className="inline-flex items-center gap-1 text-success font-medium tf-fade-in">
+                      <ShieldCheck className="w-3.5 h-3.5" /> Passwords match
+                    </span>
+                  ) : undefined}
+                >
+                  <Input
+                    type={show.confirm ? 'text' : 'password'}
+                    value={form.confirm}
+                    onChange={set('confirm')}
+                    placeholder="Re-enter new password"
+                    autoComplete="new-password"
+                    invalid={confirmMismatch}
+                    suffix={eyeBtn('confirm')}
+                  />
+                </Field>
+              </div>
+              <CardFooter>
+                <Button type="submit" icon={Lock} loading={saving} disabled={pwDisabled} className="w-full sm:w-auto">
+                  {saving ? 'Changing…' : 'Change password'}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+          </SettingsSection>
         </div>
-
-        {/* Change Password */}
-        <div className="flex-1 w-full max-w-lg bg-white rounded-2xl border border-[#e5e9f0] shadow-sm overflow-hidden">
-          <div className="flex items-center gap-3 px-6 py-4 bg-[#f9fafc] border-b border-[#eef1f6]">
-            <span className="w-10 h-10 rounded-xl bg-[#eaf1fd] text-[#3479e6] flex items-center justify-center">
-              <Lock className="w-5 h-5" />
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-[#20283b]">Change Password</h2>
-              <p className="text-xs text-[#798397]">Update your account password</p>
-            </div>
-          </div>
-
-          <form onSubmit={handleSubmit} className="p-6 space-y-4">
-            <div>
-              <label className={labelCls}>Current Password *</label>
-              <div className="relative">
-                <input
-                  type={show.current ? 'text' : 'password'}
-                  value={form.current}
-                  onChange={set('current')}
-                  placeholder="Enter current password"
-                  className={`${inputCls} pr-10`}
-                />
-                {eyeBtn('current')}
-              </div>
-            </div>
-
-            <div>
-              <label className={labelCls}>New Password *</label>
-              <div className="relative">
-                <input
-                  type={show.newPw ? 'text' : 'password'}
-                  value={form.newPw}
-                  onChange={set('newPw')}
-                  placeholder="At least 8 characters"
-                  className={`${inputCls} pr-10`}
-                />
-                {eyeBtn('newPw')}
-              </div>
-              {form.newPw && (() => {
-                const rules = [
-                  { ok: form.newPw.length >= 8, label: 'At least 8 characters' },
-                  { ok: !/\s/.test(form.newPw), label: 'No spaces' },
-                  { ok: form.current.length === 0 || form.newPw !== form.current, label: 'Different from current password' },
-                ];
-                const firstFail = rules.find(r => !r.ok);
-                if (!firstFail) return null;
-                return (
-                  <p className="mt-1.5 flex items-center gap-1.5 text-xs text-[#b32642]">
-                    <XIcon className="w-3.5 h-3.5" />
-                    <span>{firstFail.label}</span>
-                  </p>
-                );
-              })()}
-            </div>
-
-            <div>
-              <label className={labelCls}>Confirm New Password *</label>
-              <div className="relative">
-                <input
-                  type={show.confirm ? 'text' : 'password'}
-                  value={form.confirm}
-                  onChange={set('confirm')}
-                  placeholder="Re-enter new password"
-                  className={`${inputCls} pr-10`}
-                />
-                {eyeBtn('confirm')}
-              </div>
-              {form.confirm && form.newPw !== form.confirm && (
-                <p className="text-xs text-[#b32642] mt-1">Passwords do not match</p>
-              )}
-              {form.confirm && form.newPw === form.confirm && form.confirm.length >= 8 && (
-                <p className="text-xs text-[#16804a] mt-1 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5" /> Passwords match
-                </p>
-              )}
-            </div>
-
-            <div className="pt-2">
-              <button
-                disabled={
-                  saving ||
-                  !form.current ||
-                  form.newPw.length < 8 ||
-                  /\s/.test(form.newPw) ||
-                  form.newPw === form.current ||
-                  form.newPw !== form.confirm
-                }
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-[#237a59] text-white text-sm font-semibold hover:bg-[#1c6348] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[.98]"
-              >
-                {saving ? <><Loader2 className="w-4 h-4 animate-spin" /> Changing...</> : 'Change Password'}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
+      </PageBody>
     </div>
   );
 }

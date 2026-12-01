@@ -1,0 +1,20 @@
+// Single import point for the UI kit:
+//   import { Button, Card, Field, Input, Select, DatePicker } from '@/components/ui';
+export { default as Button, ButtonLink, IconButton, buttonClass } from './Button';
+export { default as Input, Textarea, SearchInput, Checkbox, Switch, controlBase } from './Input';
+export { default as Field, FormGrid, FormSection, labelClass } from './Field';
+export { default as Card, CardHeader, CardFooter, DescItem } from './Card';
+export { default as Badge, StatusBadge } from './Badge';
+export type { Tone } from './Badge';
+export { default as StatCard } from './StatCard';
+export { EmptyState, Skeleton, SkeletonRows, Spinner, Alert } from './Feedback';
+export { default as Segmented, Tabs, Chip } from './Segmented';
+export { default as Modal } from './Modal';
+export { default as ConfirmDialog } from './ConfirmDialog';
+export { default as Table, TableWrap, THead, Th, TBody, Tr, Td, TEmpty } from './Table';
+export { default as Select } from './Select';
+export type { SelectOption } from './Select';
+export { default as MultiSelect } from './MultiSelect';
+export { default as DatePicker } from './DatePicker';
+export { default as Toast, showToast } from './Toast';
+export { default as PageHeader, PageBody } from '../layout/TopBar';

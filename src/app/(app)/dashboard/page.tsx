@@ -1,22 +1,23 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
-  PieChart, Pie, Cell,
+  ComposedChart, Line, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
 } from 'recharts';
 import {
-  TrendingUp, TrendingDown, Package, AlertTriangle, DollarSign, RefreshCw,
-  ShoppingBag, Wallet,
+  TrendingUp, Package, AlertTriangle, IndianRupee, RefreshCw,
+  ShoppingBag, Wallet, Receipt, BarChart3, Boxes, CalendarRange, ChartColumn, ChartLine, ChartArea,
 } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import { money, formatDate, today } from '../../../lib/utils';
+import { theme, chartStyle } from '../../../lib/theme';
 import { Sale } from '../../../types';
-import { showToast } from '../../../components/ui/Toast';
-import TopBar from '../../../components/layout/TopBar';
-import DatePicker from '../../../components/ui/DatePicker';
-import Select from '../../../components/ui/Select';
-import SpendAnalytics from '../../../components/dashboard/SpendAnalytics';
+import {
+  PageHeader, PageBody, Button, Card, CardHeader, Field, Select, DatePicker, StatCard,
+  Segmented, Alert, Badge, StatusBadge, EmptyState, Skeleton, SkeletonRows,
+  TableWrap, THead, Th, TBody, Tr, Td, showToast,
+} from '../../../components/ui';
+import SpendAnalytics, { ChartTooltip, DonutChart, axisProps, compactMoney } from '../../../components/dashboard/SpendAnalytics';
 
 type Preset = 'today' | 'yesterday' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'custom';
 type Compare = 'previous_period' | 'previous_year' | 'custom' | 'none';
@@ -55,20 +56,33 @@ interface Stats {
 const PRESETS: { value: Preset; label: string }[] = [
   { value: 'today', label: 'Today' },
   { value: 'yesterday', label: 'Yesterday' },
-  { value: 'this_week', label: 'This Week' },
-  { value: 'last_week', label: 'Last Week' },
-  { value: 'this_month', label: 'This Month' },
-  { value: 'last_month', label: 'Last Month' },
-  { value: 'this_year', label: 'This Year' },
-  { value: 'last_year', label: 'Last Year' },
-  { value: 'custom', label: 'Custom Range' },
+  { value: 'this_week', label: 'This week' },
+  { value: 'last_week', label: 'Last week' },
+  { value: 'this_month', label: 'This month' },
+  { value: 'last_month', label: 'Last month' },
+  { value: 'this_year', label: 'This year' },
+  { value: 'last_year', label: 'Last year' },
+  { value: 'custom', label: 'Custom range' },
 ];
 
 const COMPARES: { value: Compare; label: string }[] = [
-  { value: 'previous_period', label: 'vs Previous Period' },
-  { value: 'previous_year', label: 'vs Previous Year' },
-  { value: 'custom', label: 'vs Custom Range' },
-  { value: 'none', label: 'No Comparison' },
+  { value: 'previous_period', label: 'vs previous period' },
+  { value: 'previous_year', label: 'vs previous year' },
+  { value: 'custom', label: 'vs custom range' },
+  { value: 'none', label: 'No comparison' },
+];
+
+type ChartKind = 'bar' | 'line' | 'area';
+const CHART_KINDS: { value: ChartKind; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: 'bar', label: 'Bar', icon: ChartColumn },
+  { value: 'line', label: 'Line', icon: ChartLine },
+  { value: 'area', label: 'Area', icon: ChartArea },
+];
+
+const CHART_TABS: { value: ChartTab; label: string }[] = [
+  { value: 'both', label: 'Both' },
+  { value: 'sales', label: 'Sales' },
+  { value: 'profit', label: 'Gross profit' },
 ];
 
 function daysBetween(fromStr: string, toStr: string): number {
@@ -83,8 +97,6 @@ function addDays(dateStr: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const PIE_COLORS = ['#237a59', '#3479e6', '#a55b00', '#b32642', '#798397', '#16804a', '#25d366'];
-
 function pct(curr: number, prev: number): { value: number; up: boolean | null } {
   if (!prev && !curr) return { value: 0, up: null };
   if (!prev) return { value: 100, up: true };
@@ -92,57 +104,18 @@ function pct(curr: number, prev: number): { value: number; up: boolean | null } 
   return { value: v, up: v > 0 ? true : v < 0 ? false : null };
 }
 
-function DeltaBadge({ curr, prev }: { curr: number; prev: number | undefined }) {
+/** % change for StatCard.delta; null when there is no comparison period. */
+function deltaOf(curr: number, prev: number | undefined | null): number | null {
   if (prev === undefined || prev === null) return null;
-  const { value, up } = pct(curr, prev);
-  if (up === null) return <span className="text-[10px] font-semibold text-[#798397]">— no change</span>;
-  const color = up ? 'text-[#16804a] bg-[#e6f5eb]' : 'text-[#b32642] bg-[#fff0f1]';
-  const Icon = up ? TrendingUp : TrendingDown;
-  return (
-    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${color}`}>
-      <Icon className="w-3 h-3" />
-      {Math.abs(value).toFixed(1)}%
-    </span>
-  );
+  return pct(curr, prev).value;
 }
 
-function KpiCard({
-  label, value, icon: Icon, tone, current, previous,
-}: {
-  label: string; value: string; icon: React.ElementType; tone: string;
-  current: number; previous?: number;
-}) {
-  return (
-    <div className="bg-white rounded-xl border border-[#e5e9f0] p-5 shadow-sm transition-transform hover:-translate-y-0.5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wide">{label}</p>
-          <p className="text-2xl font-black text-[#20283b] mt-1.5 tabular-nums truncate">{value}</p>
-          <div className="mt-2 flex items-center gap-2 text-[11px] text-[#798397]">
-            <DeltaBadge curr={current} prev={previous} />
-            {previous !== undefined && previous !== null && (
-              <span className="truncate">prev: <span className="font-semibold text-[#20283b] tabular-nums">
-                {typeof previous === 'number' ? money(previous) : previous}
-              </span></span>
-            )}
-          </div>
-        </div>
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${tone}`}>
-          <Icon className="w-5 h-5 text-white" />
-        </div>
-      </div>
-    </div>
-  );
+function prevFooter(prev: number | undefined | null, fmt: (n: number) => string = money) {
+  if (prev === undefined || prev === null) return undefined;
+  return <>prev <span className="font-semibold text-ink-2 tabular-nums">{fmt(prev)}</span></>;
 }
 
-function SkeletonCard() {
-  return (
-    <div className="bg-white rounded-xl border border-[#e5e9f0] p-5 shadow-sm animate-pulse">
-      <div className="h-3 bg-[#f0f2f5] rounded w-24 mb-4" />
-      <div className="h-8 bg-[#f0f2f5] rounded w-32" />
-    </div>
-  );
-}
+const count = (n: number) => Number(n || 0).toLocaleString('en-IN');
 
 export default function DashboardPage() {
   // Filters
@@ -162,6 +135,7 @@ export default function DashboardPage() {
   const [statsLoading, setStatsLoading] = useState(true);
 
   const [chartTab, setChartTab] = useState<ChartTab>('both');
+  const [chartKind, setChartKind] = useState<ChartKind>('bar');
 
   const loadAnalytics = useCallback(async () => {
     setAnalyticsLoading(true);
@@ -254,336 +228,377 @@ export default function DashboardPage() {
 
   function refreshAll() { loadAnalytics(); loadStats(); }
 
+
+  const showDues = !statsLoading && !!stats && stats.total_dues > 0;
+  const showSales = chartTab === 'sales' || chartTab === 'both';
+  const showProfit = chartTab === 'profit' || chartTab === 'both';
+  // Comparison guide: previous period's sales spread evenly over this period's buckets.
+  const prevAvg = prev && series.length ? prev.sales / series.length : null;
+  // a line/area needs 2+ points to draw anything; with one point show bars
+  const singlePoint = series.length < 2;
+  const kind: ChartKind = singlePoint ? 'bar' : chartKind;
+  const showDots = series.length <= 14;
+  const maxQty = Math.max(1, ...topProducts.map(p => Number(p.qty) || 0));
+  const paymentCount = paymentMethods.reduce((s, p) => s + (Number(p.count) || 0), 0);
+
   return (
     <div>
-      <TopBar
+      <PageHeader
         title="Dashboard"
+        subtitle={<>{formatDate(curr.from)} – {formatDate(curr.to)}{prev && <span className="text-faint"> · vs {formatDate(prev.from)} – {formatDate(prev.to)}</span>}</>}
         actions={
-          <button
-            onClick={refreshAll}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#798397] hover:text-[#20283b] border border-[#e5e9f0] rounded-lg bg-white hover:bg-[#f5f7fb] transition-colors"
-          >
-            <RefreshCw className="w-4 h-4" />
+          <Button variant="secondary" icon={RefreshCw} onClick={refreshAll} loading={analyticsLoading && statsLoading}>
             Refresh
-          </button>
+          </Button>
         }
       />
 
-      <div className="p-6 space-y-6">
-        {/* ── Filter bar ────────────────────────────────── */}
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-4">
-          <div className="flex items-end gap-3 flex-wrap">
-            <div className="flex-1 min-w-48">
-              <label className="block text-[11px] font-bold text-[#798397] uppercase tracking-wide mb-1.5">Period</label>
-              <Select
-                value={preset}
-                onChange={v => setPreset(v as Preset)}
-                options={PRESETS}
-                searchable={false}
-              />
-            </div>
+      <PageBody>
+        {/* ── Filter toolbar ────────────────────────────── */}
+        <Card padding="sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end gap-3">
+            <Field label="Period" className="lg:w-52">
+              <Select value={preset} onChange={v => setPreset(v as Preset)} options={PRESETS} searchable={false} compact />
+            </Field>
             {preset === 'custom' && (
               <>
-                <div className="min-w-40">
-                  <label className="block text-[11px] font-bold text-[#798397] uppercase tracking-wide mb-1.5">From</label>
-                  <DatePicker value={customFrom} onChange={v => setCustomFrom(v)} placeholder="From date" clearable={false} />
-                </div>
-                <div className="min-w-40">
-                  <label className="block text-[11px] font-bold text-[#798397] uppercase tracking-wide mb-1.5">To</label>
-                  <DatePicker value={customTo} onChange={v => setCustomTo(v)} placeholder="To date" clearable={false} />
-                </div>
+                <Field label="From" className="lg:w-44 tf-fade-in">
+                  <DatePicker value={customFrom} onChange={v => setCustomFrom(v)} placeholder="From date" clearable={false} compact />
+                </Field>
+                <Field label="To" className="lg:w-44 tf-fade-in">
+                  <DatePicker value={customTo} onChange={v => setCustomTo(v)} placeholder="To date" clearable={false} compact />
+                </Field>
               </>
             )}
-            <div className="flex-1 min-w-48">
-              <label className="block text-[11px] font-bold text-[#798397] uppercase tracking-wide mb-1.5">Compare</label>
-              <Select
-                value={compare}
-                onChange={v => setCompare(v as Compare)}
-                options={COMPARES}
-                searchable={false}
-              />
-            </div>
+            <Field label="Compare" className="lg:w-52">
+              <Select value={compare} onChange={v => setCompare(v as Compare)} options={COMPARES} searchable={false} compact />
+            </Field>
             {compare === 'custom' && (
               <>
-                <div className="min-w-40">
-                  <label className="block text-[11px] font-bold text-[#798397] uppercase tracking-wide mb-1.5">Compare From</label>
-                  <DatePicker value={compareFrom} onChange={v => setCompareFrom(v)} placeholder="From date" clearable={false} />
-                </div>
-                <div className="min-w-40">
-                  <label className="block text-[11px] font-bold text-[#798397] uppercase tracking-wide mb-1.5">Compare To</label>
-                  <DatePicker value={compareTo} onChange={v => setCompareTo(v)} placeholder="To date" clearable={false} />
-                </div>
+                <Field label="Compare from" className="lg:w-44 tf-fade-in">
+                  <DatePicker value={compareFrom} onChange={v => setCompareFrom(v)} placeholder="From date" clearable={false} compact />
+                </Field>
+                <Field label="Compare to" className="lg:w-44 tf-fade-in">
+                  <DatePicker value={compareTo} onChange={v => setCompareTo(v)} placeholder="To date" clearable={false} compact />
+                </Field>
               </>
             )}
-          </div>
-          {compareError && (
-            <div className="mt-2 text-[11px] text-[#8a6d1e] bg-[#fff8e8] border border-[#f5e3a1] rounded-md px-2.5 py-1.5 transition-all">
-              {compareError}
-            </div>
-          )}
-
-          <div className="mt-3 pt-3 border-t border-[#eef1f6] flex items-center justify-between gap-3 flex-wrap text-xs text-[#798397]">
-            <span>
-              Showing <span className="font-semibold text-[#20283b]">{formatDate(curr.from)}</span>{' '}
-              → <span className="font-semibold text-[#20283b]">{formatDate(curr.to)}</span>
-              {prev && (
-                <>
-                  {' · compared to '}
-                  <span className="font-semibold text-[#20283b]">{formatDate(prev.from)}</span>{' '}
-                  → <span className="font-semibold text-[#20283b]">{formatDate(prev.to)}</span>
-                </>
-              )}
-            </span>
             {analytics?.granularity && (
-              <span className="uppercase tracking-wide">Granularity: <span className="font-bold text-[#20283b]">{analytics.granularity}</span></span>
+              <div className="sm:col-span-2 lg:ml-auto lg:self-center text-[13px] text-muted inline-flex items-center gap-1.5">
+                <CalendarRange className="w-4 h-4 text-faint" />
+                Grouped by <span className="font-medium text-ink capitalize">{analytics.granularity}</span>
+              </div>
             )}
           </div>
-        </div>
+          {compareError && <Alert tone="warning" className="mt-3">{compareError}</Alert>}
+        </Card>
 
         {analyticsError && (
-          <div className="bg-[#fff8e8] border border-[#f5e3a1] rounded-xl px-4 py-3 text-xs text-[#8a6d1e] flex items-center justify-between gap-3 flex-wrap">
-            <span><span className="font-bold">Analytics unavailable:</span> {analyticsError}. Showing zero defaults — restart the backend if you just added the endpoint.</span>
-            <button onClick={loadAnalytics} className="px-2.5 py-1 text-[#8a6d1e] font-semibold hover:underline">Retry</button>
-          </div>
+          <Alert
+            tone="warning"
+            title="Analytics unavailable"
+            action={<Button size="xs" variant="ghost" icon={RefreshCw} onClick={loadAnalytics}>Retry</Button>}
+          >
+            {analyticsError}. Showing zero defaults — restart the backend if you just added the endpoint.
+          </Alert>
         )}
 
-        {/* ── KPI cards ────────────────────────────────── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* ── Hero KPIs ────────────────────────────────── */}
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           {analyticsLoading ? (
-            [...Array(4)].map((_, i) => <SkeletonCard key={i} />)
+            [...Array(4)].map((_, i) => <StatCard key={i} label="" value="" loading />)
           ) : (
             <>
-              <KpiCard
-                label="Sales"
-                value={money(curr.sales)}
-                icon={DollarSign}
-                tone="bg-[#237a59]"
-                current={curr.sales}
-                previous={prev?.sales}
-              />
-              <KpiCard
-                label="Gross Profit"
-                value={money(curr.profit)}
-                icon={TrendingUp}
-                tone="bg-[#3479e6]"
-                current={curr.profit}
-                previous={prev?.profit}
-              />
-              <KpiCard label="Bills Issued" value={String(curr.bills_count)} icon={ShoppingBag} tone="bg-[#5b6b82]" current={curr.bills_count} previous={prev?.bills_count} />
-              <KpiCard label="Avg Bill" value={money(curr.avg_bill)} icon={ShoppingBag} tone="bg-[#5b6b82]" current={curr.avg_bill} previous={prev?.avg_bill} />
+              <StatCard className="tf-fade-in" label="Sales" value={money(curr.sales)} icon={IndianRupee} tone="primary"
+                delta={deltaOf(curr.sales, prev?.sales)} footer={prevFooter(prev?.sales)} />
+              <StatCard className="tf-fade-in" label="Gross profit" value={money(curr.profit)} icon={TrendingUp} tone="success"
+                delta={deltaOf(curr.profit, prev?.profit)} footer={prevFooter(prev?.profit)} />
+              <StatCard className="tf-fade-in" label="Bills issued" value={count(curr.bills_count)} icon={Receipt} tone="neutral"
+                delta={deltaOf(curr.bills_count, prev?.bills_count)} footer={prevFooter(prev?.bills_count, count)} />
+              <StatCard className="tf-fade-in" label="Avg bill" value={money(curr.avg_bill)} icon={ShoppingBag} tone="neutral"
+                delta={deltaOf(curr.avg_bill, prev?.avg_bill)} footer={prevFooter(prev?.avg_bill)} />
             </>
           )}
         </div>
 
-        {/* ── Secondary KPIs row ────────────────────────── */}
-        {!analyticsLoading && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard label="Items Sold" value={String(curr.items_sold)} icon={Package} tone="bg-[#5b6b82]" current={curr.items_sold} previous={prev?.items_sold} />
-            <KpiCard label="Collected" value={money(curr.collected)} icon={Wallet} tone="bg-[#5b6b82]" current={curr.collected} previous={prev?.collected} />
-          </div>
-        )}
-
-        {/* ── Charts ─────────────────────────────────── */}
-        <div className="grid lg:grid-cols-[2fr_1fr] gap-6">
-          <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-            <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
-              <h2 className="text-base font-bold text-[#20283b]">Trend</h2>
-              <div className="flex gap-1 bg-[#f5f7fb] border border-[#e5e9f0] rounded-lg p-0.5">
-                {([
-                  { k: 'both', label: 'Both' },
-                  { k: 'sales', label: 'Sales' },
-                  { k: 'profit', label: 'Gross Profit' },
-                ] as { k: ChartTab; label: string }[]).map(t => (
-                  <button
-                    key={t.k}
-                    onClick={() => setChartTab(t.k)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                      chartTab === t.k ? 'bg-white text-[#237a59] shadow-sm' : 'text-[#798397] hover:text-[#20283b]'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+        {/* ── Primary trend + side KPIs ────────────────── */}
+        <div className="grid lg:grid-cols-3 gap-5">
+          <Card className="lg:col-span-2 min-w-0">
+            <div className="flex items-start justify-between gap-3 flex-wrap mb-5">
+              <div>
+                <p className="text-[13px] font-medium text-muted">Sales trend</p>
+                {analyticsLoading ? <Skeleton className="h-8 w-40 mt-1" /> : (
+                  <div className="flex items-baseline gap-x-2 flex-wrap tf-fade-in">
+                    <p className="text-[28px] font-bold text-ink tabular-nums tracking-tight leading-tight">{money(curr.sales)}</p>
+                    <p className="text-[13px] text-muted">profit <span className="font-semibold text-success tabular-nums">{money(curr.profit)}</span></p>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Segmented size="sm" value={chartTab} onChange={setChartTab} options={CHART_TABS} />
+                <Segmented size="sm" value={kind} onChange={setChartKind} options={CHART_KINDS} />
               </div>
             </div>
-            {analyticsLoading ? (
-              <div className="h-64 bg-[#f5f7fb] rounded animate-pulse" />
-            ) : series.length === 0 ? (
-              <div className="h-64 flex items-center justify-center text-[#798397] text-sm">No sales in this period.</div>
-            ) : (
-              <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={series} margin={{ top: 10, right: 10, left: -10, bottom: 0 }} barCategoryGap="30%">
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(v) => money(Number(v))} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  {(chartTab === 'sales' || chartTab === 'both') && (
-                    <Bar dataKey="sales" name="Sales" fill="#237a59" radius={[4, 4, 0, 0]} maxBarSize={60} />
-                  )}
-                  {(chartTab === 'profit' || chartTab === 'both') && (
-                    <Bar dataKey="profit" name="Gross Profit" fill="#3479e6" radius={[4, 4, 0, 0]} maxBarSize={60} />
-                  )}
-                </BarChart>
-              </ResponsiveContainer>
+            {singlePoint && series.length === 1 && chartKind !== 'bar' && (
+              <p className="-mt-3 mb-3 text-xs text-muted tf-fade-in">Only one {analytics?.granularity === 'month' ? 'month' : 'day'} in this range — showing bars. Pick a wider range to see a line.</p>
             )}
-          </div>
-
-          {/* Payment method pie */}
-          <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-            <h2 className="text-base font-bold text-[#20283b] mb-4">Payment Methods</h2>
             {analyticsLoading ? (
-              <div className="h-64 bg-[#f5f7fb] rounded animate-pulse" />
-            ) : paymentPieData.length === 0 ? (
-              <div className="h-64 flex items-center justify-center text-[#798397] text-sm">No payments yet.</div>
+              <Skeleton className="h-[300px] rounded-xl" />
+            ) : series.length === 0 ? (
+              <EmptyState icon={BarChart3} title="No sales in this period" description="Try a wider date range." className="h-[300px] py-0" />
+            ) : (
+              <div className="tf-fade-in">
+                <ResponsiveContainer width="100%" height={300}>
+                  <ComposedChart key={kind} data={series} margin={{ top: 8, right: 8, left: -4, bottom: 0 }} barGap={6}>
+                    <defs>
+                      <linearGradient id="dashSalesFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={theme.primary} stopOpacity={0.24} />
+                        <stop offset="100%" stopColor={theme.primary} stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="dashProfitFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={theme.profit} stopOpacity={0.14} />
+                        <stop offset="100%" stopColor={theme.profit} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid {...chartStyle.grid} />
+                    <XAxis dataKey="bucket" {...axisProps} minTickGap={16} />
+                    <YAxis {...axisProps} width={52} tickFormatter={v => compactMoney(Number(v))} />
+                    <Tooltip
+                      cursor={kind === 'bar' ? { fill: theme.subtle } : { stroke: theme.lineStrong, strokeDasharray: '4 4' }}
+                      content={(p) => <ChartTooltip {...(p as object)} colors={{ sales: theme.primary, profit: theme.profit }} />}
+                    />
+                    {showSales && prevAvg != null && (
+                      <ReferenceLine
+                        y={prevAvg}
+                        stroke={theme.faint}
+                        strokeDasharray="5 5"
+                        label={{ value: 'Prev. period avg', position: 'insideTopRight', fill: theme.muted, fontSize: 11 }}
+                      />
+                    )}
+                    {kind === 'bar' && showSales && (
+                      <Bar dataKey="sales" name="Sales" fill={theme.primary} radius={[6, 6, 0, 0]} maxBarSize={kind === 'bar' && singlePoint ? 72 : 32} animationDuration={700} />
+                    )}
+                    {kind === 'bar' && showProfit && (
+                      <Bar dataKey="profit" name="Gross profit" fill={theme.profit} radius={[6, 6, 0, 0]} maxBarSize={singlePoint ? 72 : 32} animationDuration={700} />
+                    )}
+                    {kind === 'line' && showSales && (
+                      <Line type="monotone" dataKey="sales" name="Sales" stroke={theme.primary} strokeWidth={2.5}
+                        dot={showDots ? { r: 3.5, fill: theme.surface, stroke: theme.primary, strokeWidth: 2 } : false}
+                        activeDot={{ r: 5, fill: theme.primary, stroke: theme.surface, strokeWidth: 2 }} animationDuration={700} />
+                    )}
+                    {kind === 'line' && showProfit && (
+                      <Line type="monotone" dataKey="profit" name="Gross profit" stroke={theme.profit} strokeWidth={2.5}
+                        dot={showDots ? { r: 3.5, fill: theme.surface, stroke: theme.profit, strokeWidth: 2 } : false}
+                        activeDot={{ r: 5, fill: theme.profit, stroke: theme.surface, strokeWidth: 2 }} animationDuration={700} />
+                    )}
+                    {kind === 'area' && showSales && (
+                      <Area type="monotone" dataKey="sales" name="Sales" stroke={theme.primary} strokeWidth={2.5}
+                        fill="url(#dashSalesFill)" dot={false}
+                        activeDot={{ r: 5, fill: theme.primary, stroke: theme.surface, strokeWidth: 2 }} animationDuration={700} />
+                    )}
+                    {kind === 'area' && showProfit && (
+                      <Area type="monotone" dataKey="profit" name="Gross profit" stroke={theme.profit} strokeWidth={2}
+                        fill={chartTab === 'profit' ? 'url(#dashProfitFill)' : 'none'} dot={false}
+                        activeDot={{ r: 5, fill: theme.profit, stroke: theme.surface, strokeWidth: 2 }} animationDuration={700} />
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+                <div className="mt-3 flex items-center gap-4 flex-wrap text-xs text-muted">
+                  {showSales && <LegendDot color={theme.primary} label="Sales" />}
+                  {showProfit && <LegendDot color={theme.profit} label="Gross profit" />}
+                  {showSales && prevAvg != null && <LegendDot dashed color={theme.faint} label="Previous period (avg)" />}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-4 content-start">
+            {analyticsLoading ? (
+              [...Array(2)].map((_, i) => <StatCard key={i} label="" value="" loading />)
             ) : (
               <>
-                <ResponsiveContainer width="100%" height={180}>
-                  <PieChart>
-                    <Pie data={paymentPieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={false}>
-                      {paymentPieData.map((_, i) => (
-                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(v) => money(Number(v))} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <ul className="mt-3 space-y-1.5 text-xs">
-                  {paymentMethods.map((p, i) => (
-                    <li key={p.method} className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-[#20283b]">
-                        <span className="w-2.5 h-2.5 rounded-sm" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
-                        {p.method}
-                      </span>
-                      <span className="font-semibold tabular-nums">{money(p.total)} <span className="text-[#798397] font-normal">· {p.count}</span></span>
-                    </li>
-                  ))}
-                </ul>
+                <StatCard className="tf-fade-in" label="Items sold" value={count(curr.items_sold)} icon={Package} tone="neutral"
+                  delta={deltaOf(curr.items_sold, prev?.items_sold)} footer={prevFooter(prev?.items_sold, count)} />
+                <StatCard className="tf-fade-in" label="Collected" value={money(curr.collected)} icon={Wallet} tone="success"
+                  delta={deltaOf(curr.collected, prev?.collected)} footer={prevFooter(prev?.collected)} />
               </>
+            )}
+            {showDues && stats && (
+              <div className="col-span-2 lg:col-span-1 rounded-2xl border border-danger-line bg-danger-soft p-5 tf-fade-in">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-[13px] font-medium text-danger">Outstanding dues (all time)</p>
+                  <AlertTriangle className="w-[18px] h-[18px] text-danger" />
+                </div>
+                <p className="text-2xl font-bold text-danger tabular-nums tracking-tight">{money(stats.total_dues)}</p>
+                <p className="mt-2 text-xs text-ink-2">Unpaid customer balances</p>
+              </div>
             )}
           </div>
         </div>
 
-        {/* ── Top products + Stock alerts ───────────── */}
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-            <h2 className="text-base font-bold text-[#20283b] mb-4">Top Products <span className="text-xs text-[#798397] font-normal">(by qty, in period)</span></h2>
+        {/* ── Secondary charts ─────────────────────────── */}
+        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {/* Payment methods donut */}
+          <Card className="min-w-0">
+            <CardHeader title="Payment methods" description={`${count(paymentCount)} payments in this period`} />
             {analyticsLoading ? (
-              <div className="space-y-2">
-                {[...Array(5)].map((_, i) => <div key={i} className="h-10 bg-[#f5f7fb] rounded animate-pulse" />)}
+              <div className="flex flex-col items-center gap-4">
+                <Skeleton className="h-[160px] w-[160px] rounded-full" />
+                <SkeletonRows rows={3} rowClassName="h-4" className="w-full" />
               </div>
-            ) : topProducts.length === 0 ? (
-              <div className="h-32 flex items-center justify-center text-[#798397] text-sm">No sales in this period.</div>
+            ) : paymentPieData.length === 0 ? (
+              <EmptyState icon={Wallet} title="No payments yet" compact />
             ) : (
-              <ul className="space-y-2">
+              <DonutChart
+                stacked
+                size={160}
+                centerLabel="Received"
+                data={paymentMethods.filter(p => p.total > 0).map(p => ({ name: `${p.method} · ${p.count}`, value: p.total }))}
+              />
+            )}
+          </Card>
+
+          {/* Bills per bucket */}
+          <Card className="min-w-0">
+            <CardHeader title="Bills issued" description={`Per ${analytics?.granularity ?? 'day'} · ${count(curr.bills_count)} total`} />
+            {analyticsLoading ? (
+              <Skeleton className="h-[220px] rounded-xl" />
+            ) : series.length === 0 ? (
+              <EmptyState icon={Receipt} title="No bills in this period" compact />
+            ) : (
+              <div className="tf-fade-in">
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={series} margin={{ top: 8, right: 4, left: -16, bottom: 0 }}>
+                    <CartesianGrid {...chartStyle.grid} />
+                    <XAxis dataKey="bucket" {...axisProps} minTickGap={12} />
+                    <YAxis {...axisProps} width={40} allowDecimals={false} />
+                    <Tooltip
+                      cursor={{ fill: theme.subtle }}
+                      content={(p) => <ChartTooltip {...(p as object)} format={count} />}
+                    />
+                    <Bar dataKey="bills_count" name="Bills" fill={theme.primary} radius={[6, 6, 0, 0]} maxBarSize={32} animationDuration={700} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </Card>
+
+          {/* Top products */}
+          <Card className="min-w-0 md:col-span-2 xl:col-span-1">
+            <CardHeader title="Top products" description="By quantity sold in this period" />
+            {analyticsLoading ? (
+              <SkeletonRows rows={5} rowClassName="h-9" />
+            ) : topProducts.length === 0 ? (
+              <EmptyState icon={Package} title="No sales in this period" compact />
+            ) : (
+              <ul className="space-y-3.5 tf-fade-in">
                 {topProducts.map((p, i) => (
-                  <li key={p.product_id} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-[#f9fafb] border border-[#e5e9f0]">
-                    <span className="w-6 h-6 shrink-0 rounded-md bg-[#237a59] text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-[#20283b] truncate">{p.name}</p>
-                      <p className="text-[11px] text-[#798397]">{p.qty} units · {money(p.revenue)}</p>
+                  <li key={p.product_id} className="min-w-0">
+                    <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                      <span className="min-w-0 truncate text-ink">
+                        <span className="text-faint tabular-nums mr-2">{i + 1}</span>
+                        <span className="font-medium">{p.name}</span>
+                      </span>
+                      <span className="shrink-0 font-semibold text-ink tabular-nums">{money(p.revenue)}</span>
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <div className="flex-1 h-1.5 rounded-full bg-subtle overflow-hidden">
+                        <div className="h-full rounded-full bg-primary transition-all duration-700 ease-out" style={{ width: `${(Number(p.qty) / maxQty) * 100}%` }} />
+                      </div>
+                      <span className="w-16 text-right text-xs text-muted tabular-nums">{p.qty} units</span>
                     </div>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-            <h2 className="text-base font-bold text-[#20283b] mb-4">Stock Alerts</h2>
-            {statsLoading ? (
-              <div className="space-y-2">
-                {[...Array(4)].map((_, i) => <div key={i} className="h-10 bg-[#f5f7fb] rounded animate-pulse" />)}
-              </div>
-            ) : !stats?.stock_alerts?.length ? (
-              <div className="h-24 flex items-center justify-center text-[#798397] text-sm">All stock levels are healthy.</div>
-            ) : (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {stats.stock_alerts.map((v: any) => (
-                  <div key={v.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#f9fafb] border border-[#e5e9f0]">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#20283b] truncate">{v.product?.name}</p>
-                      <p className="text-xs text-[#798397]">{v.product?.sku} · {v.size_info?.name}</p>
-                    </div>
-                    <span className={`px-2 py-1 rounded-md text-xs font-bold ${v.stock === 0 ? 'bg-[#fff0f1] text-[#b32642]' : 'bg-[#fff8e8] text-[#a55b00]'}`}>
-                      {v.stock === 0 ? 'OUT' : `${v.stock} left`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          </Card>
         </div>
 
-        {/* ── Outstanding dues banner ─────────────── */}
-        {!statsLoading && stats && stats.total_dues > 0 && (
-          <div className="bg-[#fff0f1] border border-[#f5c2c7] rounded-xl px-5 py-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-[#b32642] uppercase tracking-wide">Outstanding Dues (all time)</p>
-              <p className="text-2xl font-black text-[#b32642] mt-1 tabular-nums">{money(stats.total_dues)}</p>
-            </div>
-            <AlertTriangle className="w-8 h-8 text-[#b32642] opacity-60" />
-          </div>
-        )}
-
-        {/* ── Vendor purchases & expenses (analytics only) ── */}
-        <SpendAnalytics />
-
-        {/* ── Recent bills ───────────────────────── */}
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-          <h2 className="text-base font-bold text-[#20283b] mb-4">Recent Bills</h2>
-          {statsLoading ? (
-            <div className="space-y-2">
-              {[...Array(5)].map((_, i) => <div key={i} className="h-12 bg-[#f5f7fb] rounded animate-pulse" />)}
-            </div>
-          ) : !stats?.recent_bills?.length ? (
-            <p className="text-center text-[#798397] text-sm py-8">No recent bills.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[#e5e9f0]">
-                    {['Invoice', 'Customer', 'Date', 'Total', 'Paid', 'Status'].map(h => (
-                      <th key={h} className="px-3 py-2 text-left text-[11px] font-bold text-[#798397] uppercase tracking-wide">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f0f2f5]">
+        {/* ── Recent bills + stock alerts ──────────────── */}
+        <div className="grid xl:grid-cols-3 gap-5">
+          <Card padding="none" className="xl:col-span-2 min-w-0">
+            <CardHeader bordered title="Recent bills" description="Latest invoices across all customers" />
+            {statsLoading ? (
+              <SkeletonRows rows={5} className="p-5" />
+            ) : !stats?.recent_bills?.length ? (
+              <EmptyState icon={Receipt} title="No recent bills" compact />
+            ) : (
+              <TableWrap flush className="tf-fade-in">
+                <THead>
+                  <Th>Invoice</Th>
+                  <Th>Customer</Th>
+                  <Th>Date</Th>
+                  <Th align="right">Total</Th>
+                  <Th align="right">Paid</Th>
+                  <Th>Status</Th>
+                </THead>
+                <TBody>
                   {(stats.recent_bills as Sale[]).map(bill => (
-                    <tr key={bill.id} className="hover:bg-[#f9fafb]">
-                      <td className="px-3 py-2.5 font-mono text-xs">
+                    <Tr key={bill.id}>
+                      <Td className="font-mono text-xs whitespace-nowrap">
                         {bill.customer_id ? (
-                          <Link
-                            href={`/invoice/${bill.invoice_no}/${bill.customer_id}`}
-                            className="text-[#3479e6] font-semibold hover:underline"
-                          >
+                          <Link href={`/invoice/${bill.invoice_no}/${bill.customer_id}`} className="text-primary font-semibold hover:underline">
                             {bill.invoice_no}
                           </Link>
                         ) : (
-                          <span className="text-[#3479e6] font-semibold">{bill.invoice_no}</span>
+                          <span className="text-primary font-semibold">{bill.invoice_no}</span>
                         )}
-                      </td>
-                      <td className="px-3 py-2.5 text-[#20283b]">{bill.customer_name || '—'}</td>
-                      <td className="px-3 py-2.5 text-[#798397] whitespace-nowrap">{formatDate(bill.date)}</td>
-                      <td className="px-3 py-2.5 font-semibold text-[#20283b] tabular-nums">{money(bill.total)}</td>
-                      <td className="px-3 py-2.5 text-[#20283b] tabular-nums">{money(bill.amount_paid)}</td>
-                      <td className="px-3 py-2.5">
-                        <span className={`px-2 py-1 rounded-md text-xs font-bold ${
-                          bill.payment_status === 'paid' ? 'bg-[#e6f5eb] text-[#16804a]'
-                            : bill.payment_status === 'partial' ? 'bg-[#fff8e8] text-[#a55b00]'
-                              : 'bg-[#fff0f1] text-[#b32642]'
-                        }`}>
-                          {bill.payment_status.toUpperCase()}
-                        </span>
-                      </td>
-                    </tr>
+                      </Td>
+                      <Td className="text-ink whitespace-nowrap">{bill.customer_name || '—'}</Td>
+                      <Td className="text-muted whitespace-nowrap">{formatDate(bill.date)}</Td>
+                      <Td align="right" className="font-semibold text-ink tabular-nums whitespace-nowrap">{money(bill.total)}</Td>
+                      <Td align="right" className="tabular-nums whitespace-nowrap">{money(bill.amount_paid)}</Td>
+                      <Td><StatusBadge status={bill.payment_status} /></Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                </TBody>
+              </TableWrap>
+            )}
+          </Card>
+
+          <Card padding="none" className="min-w-0">
+            <CardHeader
+              bordered
+              title="Stock alerts"
+              description="Low or out of stock variants"
+              actions={!statsLoading && !!stats?.stock_alerts?.length ? <Badge tone="warning">{stats.stock_alerts.length}</Badge> : undefined}
+            />
+            {statsLoading ? (
+              <SkeletonRows rows={4} rowClassName="h-10" className="p-5" />
+            ) : !stats?.stock_alerts?.length ? (
+              <EmptyState icon={Boxes} title="All stock levels are healthy" compact />
+            ) : (
+              <ul className="divide-y divide-line-soft max-h-[420px] overflow-y-auto tf-fade-in">
+                {stats.stock_alerts.map((v: any) => (
+                  <li key={v.id} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-soft transition-colors">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-ink truncate">{v.product?.name}</p>
+                      <p className="text-xs text-muted truncate"><span className="font-mono">{v.product?.sku}</span> · {v.size_info?.name}</p>
+                    </div>
+                    {v.stock === 0
+                      ? <Badge tone="danger" dot>Out of stock</Badge>
+                      : <Badge tone="warning" dot><span className="tabular-nums">{v.stock}</span> left</Badge>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
         </div>
-      </div>
+
+        {/* ── Vendor purchases & expenses (analytics only) ── */}
+        <SpendAnalytics />
+      </PageBody>
     </div>
+  );
+}
+
+function LegendDot({ color, label, dashed }: { color: string; label: string; dashed?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {dashed
+        ? <span className="w-4 border-t-2 border-dashed" style={{ borderColor: color }} />
+        : <span className="w-2.5 h-2.5 rounded-full" style={{ background: color }} />}
+      {label}
+    </span>
   );
 }

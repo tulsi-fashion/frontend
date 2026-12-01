@@ -1,16 +1,16 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Plus, IndianRupee, Pencil, Trash2, ImageIcon, Package, ChevronRight } from 'lucide-react';
+import {
+  Plus, IndianRupee, Pencil, Trash2, ImageIcon, Package, ChevronRight, Phone, Truck, Wallet, AlertCircle, CheckCircle2, CheckCircle,
+} from 'lucide-react';
 import { api } from '../../../../lib/api';
-import { money, formatDate, today } from '../../../../lib/utils';
+import { money, formatDate, today, cn } from '../../../../lib/utils';
 import { PAY_METHODS, Vendor, VendorPurchase } from '../../../../types';
-import { showToast } from '../../../../components/ui/Toast';
-import TopBar from '../../../../components/layout/TopBar';
-import Modal from '../../../../components/ui/Modal';
-import Select from '../../../../components/ui/Select';
-import DatePicker from '../../../../components/ui/DatePicker';
+import {
+  PageHeader, PageBody, Card, CardHeader, Button, IconButton, Input, Textarea, Field, FormGrid, StatCard, StatusBadge,
+  EmptyState, Skeleton, Alert, Modal, ConfirmDialog, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, TEmpty, showToast,
+} from '../../../../components/ui';
 import PurchaseFormModal from '../../../../components/vendors/PurchaseFormModal';
 import ImageUpload from '../../../../components/ui/ImageUpload';
 
@@ -20,13 +20,7 @@ interface Detail {
   purchases: VendorPurchase[];
 }
 
-const input = 'w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]';
-const labelCls = 'block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5';
-const STATUS_CLS: Record<string, string> = {
-  paid: 'bg-[#e6f5eb] text-[#16804a]',
-  partial: 'bg-[#fff8e8] text-[#a55b00]',
-  due: 'bg-[#fff0f1] text-[#b32642]',
-};
+type ConfirmDel = { kind: 'purchase' | 'payment'; id: string; label: string };
 
 export default function VendorDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -43,7 +37,7 @@ export default function VendorDetailPage() {
   const [edit, setEdit] = useState({ name: '', phone: '', notes: '' });
   const [editSaving, setEditSaving] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
-  const [confirmDel, setConfirmDel] = useState<{ kind: 'purchase' | 'payment'; id: string; label: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<ConfirmDel | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(() =>
@@ -64,6 +58,17 @@ export default function VendorDetailPage() {
   const [lastViewed, setLastViewed] = useState<VendorPurchase | null>(null);
   if (viewing && viewing !== lastViewed) setLastViewed(viewing);
   const shown = viewing || lastViewed;
+
+  // same trick for the pay / delete / photo dialogs so their content stays during the exit animation
+  const [lastPay, setLastPay] = useState<VendorPurchase | null>(null);
+  if (payFor && payFor !== lastPay) setLastPay(payFor);
+  const payShown = payFor || lastPay;
+  const [lastDel, setLastDel] = useState<ConfirmDel | null>(null);
+  if (confirmDel && confirmDel !== lastDel) setLastDel(confirmDel);
+  const delShown = confirmDel || lastDel;
+  const [lastPhoto, setLastPhoto] = useState<string | null>(null);
+  if (photo && photo !== lastPhoto) setLastPhoto(photo);
+  const photoShown = photo || lastPhoto;
 
   function openPay(purchase: VendorPurchase) {
     setPayFor(purchase);
@@ -137,248 +142,276 @@ export default function VendorDetailPage() {
   if (loading || !data) {
     return (
       <div>
-        <TopBar title="Vendor" />
-        <div className="p-6 space-y-4">
-          <div className="h-28 bg-[#f5f7fb] rounded-xl animate-pulse" />
-          <div className="h-80 bg-[#f5f7fb] rounded-xl animate-pulse" />
-        </div>
+        <PageHeader title="Vendor" back={{ href: '/vendors', label: 'Vendors' }} />
+        <PageBody>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map(i => <StatCard key={i} label="" value="" loading />)}
+          </div>
+          <Skeleton className="h-80 rounded-2xl" />
+        </PageBody>
       </div>
     );
   }
 
   const { vendor, summary, purchases } = data;
+  const payAmount = Number(pay.amount);
 
   return (
     <div>
-      <TopBar title={vendor.name} />
-      <div className="p-6 space-y-5 max-w-6xl">
-        <Link href="/vendors" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#798397] hover:text-[#20283b] transition-colors">
-          <ArrowLeft className="w-4 h-4" /> All Vendors
-        </Link>
+      <PageHeader
+        back={{ href: '/vendors', label: 'Vendors' }}
+        title={vendor.name}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-mono"><Phone className="w-3.5 h-3.5 text-faint" />+91 {vendor.phone}</span>
+            {vendor.notes && <span className="text-muted">{vendor.notes}</span>}
+          </span>
+        }
+        actions={
+          <>
+            <Button variant="secondary" icon={Pencil} onClick={openEdit}>Edit</Button>
+            <Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>
+          </>
+        }
+      />
 
-        {/* Vendor header */}
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5 tf-fade-in">
-          <div className="flex items-start justify-between gap-4 flex-wrap">
-            <div>
-              <h2 className="text-xl font-bold text-[#20283b]">{vendor.name}</h2>
-              <p className="text-sm text-[#798397] font-mono">+91 {vendor.phone}</p>
-              {vendor.notes && <p className="text-sm text-[#798397] mt-1">{vendor.notes}</p>}
-            </div>
-            <div className="flex gap-2 flex-wrap">
-              <button onClick={openEdit} className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#e5e9f0] hover:bg-[#f5f7fb] text-[#20283b] text-sm font-semibold rounded-lg transition-colors">
-                <Pencil className="w-4 h-4" /> Edit
-              </button>
-              <button onClick={() => setPurchaseOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#237a59] hover:bg-[#1d6649] text-white text-sm font-semibold rounded-lg transition-all duration-150 active:scale-95">
-                <Plus className="w-4 h-4" /> New Purchase
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5">
-            <Stat label="Purchases" value={String(summary.purchase_count)} tone="blue" />
-            <Stat label="Total Purchased" value={money(summary.total_purchase)} />
-            <Stat label="Paid" value={money(summary.total_paid)} tone="green" />
-            <Stat label="Remaining Due" value={summary.due > 0 ? money(summary.due) : 'Clear'} tone={summary.due > 0 ? 'red' : 'green'} />
-          </div>
+      <PageBody className="max-w-6xl">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tf-fade-in">
+          <StatCard label="Purchases" value={summary.purchase_count} icon={Truck} tone="primary" />
+          <StatCard label="Total purchased" value={money(summary.total_purchase)} icon={Package} tone="neutral" />
+          <StatCard label="Paid" value={money(summary.total_paid)} icon={Wallet} tone="success" />
+          <StatCard
+            label="Remaining due"
+            value={summary.due > 0 ? money(summary.due) : 'Clear'}
+            icon={summary.due > 0 ? AlertCircle : CheckCircle2}
+            tone={summary.due > 0 ? 'danger' : 'success'}
+          />
         </div>
 
         {/* Purchases — each is its own stock entry with its own payments */}
-        <div className="bg-white rounded-xl border border-[#e5e9f0] shadow-sm p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-bold text-[#20283b] flex items-center gap-2">
-              <Package className="w-4 h-4 text-[#798397]" /> Purchases ({purchases.length})
-            </h3>
-            <p className="text-xs text-[#798397] hidden sm:block">Click a purchase to see its payments</p>
-          </div>
+        <Card padding="none">
+          <CardHeader
+            bordered
+            icon={Package}
+            title={`Purchases (${purchases.length})`}
+            description="Click a purchase to see its payments"
+          />
 
           {purchases.length === 0 ? (
-            <p className="py-10 text-center text-sm text-[#798397]">No purchases yet</p>
+            <EmptyState
+              icon={Package}
+              title="No purchases yet"
+              description="Record the first purchase from this vendor."
+              action={<Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>}
+            />
           ) : (
-            <div className="space-y-3">
+            <ul className="divide-y divide-line-soft">
               {purchases.map(p => (
-                <div
+                <li
                   key={p.id}
                   role="button"
                   tabIndex={0}
                   onClick={() => setViewId(p.id)}
                   onKeyDown={e => { if (e.key === 'Enter') setViewId(p.id); }}
-                  className="group flex gap-4 p-4 rounded-xl border border-[#e5e9f0] hover:border-[#237a59]/40 hover:bg-[#fbfcfd] cursor-pointer transition-all duration-150 active:scale-[0.995]"
+                  className="group flex gap-4 px-4 sm:px-5 py-4 hover:bg-soft cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-soft tf-list-in last:rounded-b-2xl"
                 >
                   <Thumb urls={p.photo_urls} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-bold text-[#20283b] truncate">{p.item_name}</p>
-                        <p className="text-xs text-[#798397]">{formatDate(p.date)} · {p.qty} pcs</p>
+                        <p className="font-semibold text-ink truncate">{p.item_name}</p>
+                        <p className="text-xs text-muted mt-0.5">{formatDate(p.date)} · {p.qty} pcs</p>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="font-black text-[#20283b] tabular-nums">{money(p.total_cost)}</p>
-                        <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${STATUS_CLS[p.status]}`}>{p.status.toUpperCase()}</span>
+                      <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                        <p className="font-bold text-ink tabular-nums">{money(p.total_cost)}</p>
+                        <StatusBadge status={p.status} />
                       </div>
                     </div>
-                    <div className="flex items-center justify-between gap-3 mt-2 text-xs">
-                      <span className="text-[#798397]">
-                        Paid <span className="font-semibold text-[#16804a] tabular-nums">{money(p.paid)}</span>
-                        {p.due > 0 && <> · Due <span className="font-bold text-[#b32642] tabular-nums">{money(p.due)}</span></>}
-                        <span className="text-[#b0bac9]"> · {p.history.length} payment{p.history.length === 1 ? '' : 's'}</span>
+                    <div className="flex items-center justify-between gap-3 mt-2.5 flex-wrap">
+                      <span className="text-xs text-muted">
+                        Paid <span className="font-semibold text-success tabular-nums">{money(p.paid)}</span>
+                        {p.due > 0 && <> · Due <span className="font-semibold text-danger tabular-nums">{money(p.due)}</span></>}
+                        <span className="text-faint"> · {p.history.length} payment{p.history.length === 1 ? '' : 's'}</span>
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 ml-auto">
                         {p.due > 0 && (
-                          <button
-                            onClick={e => { e.stopPropagation(); openPay(p); }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#3479e6] hover:bg-[#2a65c4] text-white text-xs font-semibold transition-all duration-150 active:scale-95"
-                          >
-                            <IndianRupee className="w-3.5 h-3.5" /> Pay
-                          </button>
+                          <Button size="xs" icon={IndianRupee} onClick={e => { e.stopPropagation(); openPay(p); }}>
+                            Pay
+                          </Button>
                         )}
-                        <ChevronRight className="w-4 h-4 text-[#b0bac9] group-hover:text-[#237a59] group-hover:translate-x-0.5 transition-all" />
+                        <ChevronRight className="w-4 h-4 text-faint group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
                       </div>
                     </div>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
-      </div>
+        </Card>
+      </PageBody>
 
       <PurchaseFormModal open={purchaseOpen} onClose={() => setPurchaseOpen(false)} onSaved={() => load()} vendor={vendor} />
 
       {/* One purchase: its own paid / due and payment history */}
-      <Modal open={!!viewing} onClose={() => setViewId(null)} title={shown?.item_name || 'Purchase'} maxWidth="max-w-3xl">
+      <Modal
+        open={!!viewing}
+        onClose={() => setViewId(null)}
+        title={shown?.item_name || 'Purchase'}
+        description={shown ? `${formatDate(shown.date)} · ${shown.qty} pcs` : undefined}
+        size="4xl"
+        footer={shown && (
+          <>
+            <Button
+              variant="danger-soft"
+              icon={Trash2}
+              className="mr-auto"
+              onClick={() => setConfirmDel({ kind: 'purchase', id: shown.id, label: `${shown.item_name} (${money(shown.total_cost)})` })}
+            >
+              Delete purchase
+            </Button>
+            {shown.due > 0 && (
+              <Button icon={IndianRupee} onClick={() => openPay(shown)}>Pay for this purchase</Button>
+            )}
+          </>
+        )}
+      >
         {shown && (
           <div className="space-y-5">
-            <div className="flex gap-3 items-start">
+            <div className="flex gap-3 items-start flex-wrap">
               {shown.photo_urls?.length ? (
-                <div className="flex gap-1.5 flex-wrap">
+                <div className="flex gap-2 flex-wrap">
                   {shown.photo_urls.map((u, i) => (
-                    <button key={u + i} onClick={() => setPhoto(u)} className="w-16 h-16 rounded-lg overflow-hidden border border-[#e5e9f0] hover:ring-2 hover:ring-[#237a59]/40 transition-all">
+                    <button
+                      key={u + i}
+                      onClick={() => setPhoto(u)}
+                      aria-label="View photo"
+                      className="w-16 h-16 rounded-lg overflow-hidden border border-line hover:ring-2 hover:ring-primary/40 transition-all"
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={u} alt="" className="w-full h-full object-cover" />
                     </button>
                   ))}
                 </div>
               ) : <Thumb urls={[]} />}
-              <div className="text-sm">
-                <p className="text-[#798397]">{formatDate(shown.date)} · {shown.qty} pcs</p>
-                <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${STATUS_CLS[shown.status]}`}>{shown.status.toUpperCase()}</span>
-                {shown.notes && <p className="text-xs text-[#798397] mt-1">{shown.notes}</p>}
+              <div className="text-sm min-w-0 flex-1">
+                <StatusBadge status={shown.status} />
+                {shown.notes && <p className="text-[13px] text-muted mt-1.5">{shown.notes}</p>}
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              <Stat label="Total" value={money(shown.total_cost)} />
-              <Stat label="Paid" value={money(shown.paid)} tone="green" />
-              <Stat label="Due" value={shown.due > 0 ? money(shown.due) : 'Clear'} tone={shown.due > 0 ? 'red' : 'green'} />
+            <div className="grid grid-cols-3 rounded-xl border border-line bg-soft divide-x divide-line overflow-hidden">
+              <MiniStat label="Total" value={money(shown.total_cost)} />
+              <MiniStat label="Paid" value={money(shown.paid)} tone="success" />
+              <MiniStat label="Due" value={shown.due > 0 ? money(shown.due) : 'Clear'} tone={shown.due > 0 ? 'danger' : 'success'} filled />
             </div>
-
-            {shown.due > 0 && (
-              <button onClick={() => openPay(shown)}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-[#3479e6] hover:bg-[#2a65c4] text-white text-sm font-bold rounded-lg transition-all duration-150 active:scale-[0.98]">
-                <IndianRupee className="w-4 h-4" /> Pay for this purchase
-              </button>
-            )}
 
             <div>
-              <p className="text-xs font-bold text-[#798397] uppercase tracking-wide mb-3">Payment History</p>
-              <div className="overflow-x-auto rounded-xl border border-[#e5e9f0]">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0]">
-                      {['Date', 'Method', 'Note', 'Paid', 'Remaining', ''].map((h, i) => (
-                        <th key={i} className={`px-3 py-3 text-[11px] font-bold text-[#798397] uppercase tracking-wide whitespace-nowrap ${i === 3 || i === 4 ? 'text-right' : 'text-left'}`}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#f0f2f5]">
-                    {/* Opening row: the purchase itself */}
-                    <tr className="bg-[#fbfcfd]">
-                      <td className="px-3 py-3 whitespace-nowrap">{formatDate(shown.date)}</td>
-                      <td className="px-3 py-3 text-[#798397]">—</td>
-                      <td className="px-3 py-3 text-[#798397]">Purchased · {shown.qty} pcs</td>
-                      <td className="px-3 py-3 text-right text-[#798397]">—</td>
-                      <td className="px-3 py-3 text-right font-bold text-[#b32642] tabular-nums">{money(shown.total_cost)}</td>
-                      <td />
-                    </tr>
-                    {shown.history.map((h, idx) => (
-                      <tr key={h.payment_id + idx} className="tf-fade-in">
-                        <td className="px-3 py-3 whitespace-nowrap">{formatDate(h.date)}</td>
-                        <td className="px-3 py-3">{h.payment_method}</td>
-                        <td className="px-3 py-3 text-[#798397]">
-                          {[h.notes, !h.direct ? `From general payment${h.full_amount !== h.amount ? ` of ${money(h.full_amount)}` : ''}` : null].filter(Boolean).join(' · ') || '—'}
-                        </td>
-                        <td className="px-3 py-3 text-right font-bold text-[#16804a] tabular-nums">{money(h.amount)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
-                          {h.balance_after <= 0
-                            ? <span className="font-bold text-[#16804a]">Paid ✓</span>
-                            : <span className="font-bold text-[#b32642]">{money(h.balance_after)}</span>}
-                        </td>
-                        <td className="px-3 py-3 text-right whitespace-nowrap">
+              <h3 className="text-sm font-semibold text-ink mb-3">Payment history</h3>
+              <TableWrap>
+                <THead>
+                  <Th>Date</Th>
+                  <Th>Method</Th>
+                  <Th>Note</Th>
+                  <Th align="right">Paid</Th>
+                  <Th align="right">Remaining</Th>
+                  <Th align="right"><span className="sr-only">Actions</span></Th>
+                </THead>
+                <TBody>
+                  {/* Opening row: the purchase itself */}
+                  <tr className="bg-soft">
+                    <Td className="whitespace-nowrap">{formatDate(shown.date)}</Td>
+                    <Td className="text-muted">—</Td>
+                    <Td className="text-muted whitespace-nowrap">Purchased · {shown.qty} pcs</Td>
+                    <Td align="right" className="text-muted">—</Td>
+                    <Td align="right" className="font-semibold text-danger tabular-nums whitespace-nowrap">{money(shown.total_cost)}</Td>
+                    <Td />
+                  </tr>
+                  {shown.history.map((h, idx) => (
+                    <Tr key={h.payment_id + idx} className="tf-list-in">
+                      <Td className="whitespace-nowrap">{formatDate(h.date)}</Td>
+                      <Td className="whitespace-nowrap">{h.payment_method}</Td>
+                      <Td className="text-muted min-w-40">
+                        {[h.notes, !h.direct ? `From general payment${h.full_amount !== h.amount ? ` of ${money(h.full_amount)}` : ''}` : null].filter(Boolean).join(' · ') || '—'}
+                      </Td>
+                      <Td align="right" className="font-semibold text-success tabular-nums whitespace-nowrap">{money(h.amount)}</Td>
+                      <Td align="right" className="tabular-nums whitespace-nowrap">
+                        {h.balance_after <= 0
+                          ? <span className="inline-flex items-center gap-1 font-semibold text-success"><CheckCircle className="w-3.5 h-3.5" />Paid</span>
+                          : <span className="font-semibold text-danger">{money(h.balance_after)}</span>}
+                      </Td>
+                      <Td align="right" className="whitespace-nowrap">
+                        <div className="inline-flex items-center gap-0.5">
                           {h.receipt_url && (
-                            <button onClick={() => setPhoto(h.receipt_url!)} className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f5f7fb] hover:text-[#20283b] transition-colors" aria-label="View payment proof">
-                              <ImageIcon className="w-3.5 h-3.5" />
-                            </button>
+                            <IconButton icon={ImageIcon} label="View payment proof" size="sm" onClick={() => setPhoto(h.receipt_url!)} />
                           )}
-                          <button
+                          <IconButton
+                            icon={Trash2}
+                            label="Delete payment"
+                            size="sm"
+                            variant="danger"
                             onClick={() => setConfirmDel({ kind: 'payment', id: h.payment_id, label: `Payment of ${money(h.full_amount)} on ${formatDate(h.date)}` })}
-                            className="p-1.5 rounded-lg text-[#b32642] hover:bg-[#fff0f1] transition-colors" aria-label="Delete payment"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {shown.history.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="px-3 py-6 text-center text-xs text-[#798397]">No payments yet for this purchase</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                          />
+                        </div>
+                      </Td>
+                    </Tr>
+                  ))}
+                  {shown.history.length === 0 && (
+                    <TEmpty colSpan={6}>
+                      <p className="py-6 text-center text-[13px] text-muted">No payments yet for this purchase</p>
+                    </TEmpty>
+                  )}
+                </TBody>
+              </TableWrap>
             </div>
-
-            <button
-              onClick={() => setConfirmDel({ kind: 'purchase', id: shown.id, label: `${shown.item_name} (${money(shown.total_cost)})` })}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-2 border border-[#f5c2c7] text-[#b32642] hover:bg-[#fff0f1] text-xs font-semibold rounded-lg transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Delete this purchase
-            </button>
           </div>
         )}
       </Modal>
 
       {/* Pay one purchase */}
-      <Modal open={!!payFor} onClose={() => setPayFor(null)} title={payFor ? `Pay for ${payFor.item_name}` : 'Payment'} maxWidth="max-w-md">
-        {payFor && (
+      <Modal
+        open={!!payFor}
+        onClose={() => setPayFor(null)}
+        title={payShown ? `Pay for ${payShown.item_name}` : 'Payment'}
+        description={payShown ? `${formatDate(payShown.date)} · ${payShown.qty} pcs · Total ${money(payShown.total_cost)} · Paid ${money(payShown.paid)}` : undefined}
+        icon={IndianRupee}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPayFor(null)} disabled={paySaving}>Cancel</Button>
+            <Button onClick={savePayment} loading={paySaving}>{paySaving ? 'Saving…' : 'Save payment'}</Button>
+          </>
+        }
+      >
+        {payShown && (
           <div className="space-y-4">
-            <p className="text-xs text-[#798397]">{formatDate(payFor.date)} · {payFor.qty} pcs · Total {money(payFor.total_cost)} · Paid {money(payFor.paid)}</p>
-            <div className="flex justify-between px-3 py-2.5 rounded-lg bg-[#fff0f1] border border-[#f5c2c7] text-sm">
-              <span className="font-bold text-[#b32642]">Due on this purchase</span>
-              <span className="font-black text-[#b32642] tabular-nums">{money(payFor.due)}</span>
+            <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-danger-soft border border-danger-line">
+              <span className="text-[13px] font-medium text-danger">Due on this purchase</span>
+              <span className="text-lg font-bold text-danger tabular-nums">{money(payShown.due)}</span>
             </div>
-            <div>
-              <label className={labelCls}>Amount (₹)</label>
-              <input type="number" min="0" step="0.01" value={pay.amount} onFocus={e => e.target.select()}
-                onChange={e => setPay(p => ({ ...p, amount: e.target.value }))} className={`${input} text-right font-bold tabular-nums`} />
-              {Number(pay.amount) > 0 && Number(pay.amount) < payFor.due && (
-                <p className="text-xs text-[#798397] mt-1 tf-fade-in">Remaining after this: <span className="font-bold text-[#b32642]">{money(payFor.due - Number(pay.amount))}</span></p>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls}>Date</label>
+            <Field
+              label="Amount"
+              hint={payAmount > 0 && payAmount < payShown.due
+                ? <span className="tf-fade-in">Remaining after this: <span className="font-semibold text-danger tabular-nums">{money(payShown.due - payAmount)}</span></span>
+                : undefined}
+            >
+              <Input
+                type="number" min="0" step="0.01" inputMode="decimal" prefix="₹" value={pay.amount}
+                onFocus={e => e.target.select()}
+                onChange={e => setPay(p => ({ ...p, amount: e.target.value }))}
+                className="text-right font-semibold tabular-nums"
+              />
+            </Field>
+            <FormGrid cols={2}>
+              <Field label="Date">
                 <DatePicker value={pay.date} onChange={v => setPay(p => ({ ...p, date: v }))} clearable={false} max={today()} />
-              </div>
-              <div>
-                <label className={labelCls}>Method</label>
+              </Field>
+              <Field label="Method">
                 <Select value={pay.payment_method} onChange={v => setPay(p => ({ ...p, payment_method: v }))} options={PAY_METHODS.map(m => ({ value: m, label: m }))} searchable={false} />
-              </div>
-            </div>
-            <div>
-              <label className={labelCls}>Note</label>
-              <input value={pay.notes} onChange={e => setPay(p => ({ ...p, notes: e.target.value.slice(0, 500) }))} placeholder="Optional" className={input} />
-            </div>
+              </Field>
+            </FormGrid>
+            <Field label="Note">
+              <Input value={pay.notes} onChange={e => setPay(p => ({ ...p, notes: e.target.value.slice(0, 500) }))} placeholder="Optional" />
+            </Field>
             <ImageUpload
               label="Payment Proof (optional)"
               folder="vendors"
@@ -386,58 +419,73 @@ export default function VendorDetailPage() {
               onChange={url => setPay(p => ({ ...p, receipt_url: url }))}
               onRemoveExisting={() => setPay(p => ({ ...p, receipt_url: '' }))}
             />
-            <button onClick={savePayment} disabled={paySaving}
-              className="w-full py-3 bg-[#3479e6] hover:bg-[#2a65c4] text-white font-bold rounded-xl text-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50">
-              {paySaving ? 'Saving…' : 'Save Payment'}
-            </button>
           </div>
         )}
       </Modal>
 
       {/* Edit vendor */}
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Vendor" maxWidth="max-w-md">
+      <Modal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Edit vendor"
+        icon={Pencil}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditOpen(false)} disabled={editSaving}>Cancel</Button>
+            <Button onClick={saveEdit} loading={editSaving}>{editSaving ? 'Saving…' : 'Save changes'}</Button>
+          </>
+        }
+      >
         <div className="space-y-4">
-          <div>
-            <label className={labelCls}>Name</label>
-            <input value={edit.name} onChange={e => setEdit(v => ({ ...v, name: e.target.value.slice(0, 100) }))} className={input} />
-          </div>
-          <div>
-            <label className={labelCls}>Mobile No</label>
-            <input value={edit.phone} inputMode="numeric" onChange={e => setEdit(v => ({ ...v, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} className={input} />
-          </div>
-          <div>
-            <label className={labelCls}>Notes</label>
-            <textarea value={edit.notes} rows={3} onChange={e => setEdit(v => ({ ...v, notes: e.target.value.slice(0, 1000) }))} className={`${input} resize-none`} placeholder="Address, GST no, bank details…" />
-          </div>
-          <button onClick={saveEdit} disabled={editSaving}
-            className="w-full py-3 bg-[#237a59] hover:bg-[#1d6649] text-white font-bold rounded-xl text-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50">
-            {editSaving ? 'Saving…' : 'Save Changes'}
-          </button>
+          <Field label="Name" required>
+            <Input value={edit.name} onChange={e => setEdit(v => ({ ...v, name: e.target.value.slice(0, 100) }))} />
+          </Field>
+          <Field label="Mobile no." required>
+            <Input
+              value={edit.phone}
+              inputMode="numeric"
+              prefix="+91"
+              className="pl-11! tabular-nums"
+              onChange={e => setEdit(v => ({ ...v, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+            />
+          </Field>
+          <Field label="Notes">
+            <Textarea
+              value={edit.notes}
+              rows={3}
+              onChange={e => setEdit(v => ({ ...v, notes: e.target.value.slice(0, 1000) }))}
+              className="resize-none"
+              placeholder="Address, GST no, bank details…"
+            />
+          </Field>
         </div>
       </Modal>
 
       {/* Delete confirmation */}
-      <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)} title={confirmDel?.kind === 'purchase' ? 'Delete Purchase?' : 'Delete Payment?'} maxWidth="max-w-sm">
-        {confirmDel && (
-          <div className="space-y-4">
-            <p className="text-sm text-[#20283b]">
-              <span className="font-semibold">{confirmDel.label}</span> will be removed permanently.
-              {confirmDel.kind === 'purchase' && ' Payments made for this purchase are removed too.'}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => setConfirmDel(null)} className="py-2.5 border border-[#e5e9f0] hover:bg-[#f5f7fb] rounded-lg text-sm font-semibold transition-colors">Cancel</button>
-              <button onClick={doDelete} disabled={deleting} className="py-2.5 bg-[#b32642] hover:bg-[#962036] text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50">
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
+      <ConfirmDialog
+        open={!!confirmDel}
+        onClose={() => setConfirmDel(null)}
+        onConfirm={doDelete}
+        loading={deleting}
+        title={delShown?.kind === 'purchase' ? 'Delete purchase?' : 'Delete payment?'}
+        confirmLabel="Delete"
+        message={delShown && (
+          <>
+            <span className="font-semibold text-ink">{delShown.label}</span> will be removed permanently.
+            {delShown.kind === 'purchase' && ' Payments made for this purchase are removed too.'}
+          </>
         )}
-      </Modal>
+      >
+        {delShown?.kind === 'purchase' && (
+          <Alert tone="warning">This also removes the purchase from the vendor&apos;s totals.</Alert>
+        )}
+      </ConfirmDialog>
 
       {/* Photo viewer */}
-      <Modal open={!!photo} onClose={() => setPhoto(null)} title="Photo" maxWidth="max-w-2xl">
+      <Modal open={!!photo} onClose={() => setPhoto(null)} title="Photo" icon={ImageIcon} size="2xl">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {photo && <img src={photo} alt="" className="w-full max-h-[70vh] object-contain rounded-lg" />}
+        {photoShown && <img src={photoShown} alt="" className="w-full max-h-[70vh] object-contain rounded-lg bg-subtle" />}
       </Modal>
     </div>
   );
@@ -445,25 +493,28 @@ export default function VendorDetailPage() {
 
 function Thumb({ urls }: { urls: string[] }) {
   return (
-    <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-[#e5e9f0] bg-[#f5f7fb] shrink-0 flex items-center justify-center">
+    <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-line bg-subtle shrink-0 flex items-center justify-center">
       {urls?.length ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={urls[0]} alt="" className="w-full h-full object-cover" />
-          {urls.length > 1 && <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/60 text-white text-[10px] font-bold">+{urls.length - 1}</span>}
+          {urls.length > 1 && (
+            <span className="absolute bottom-1 right-1 px-1.5 rounded-md bg-ink/70 text-white text-[10px] font-semibold tabular-nums">+{urls.length - 1}</span>
+          )}
         </>
-      ) : <ImageIcon className="w-5 h-5 text-[#c3cad6]" />}
+      ) : <ImageIcon className="w-5 h-5 text-faint" />}
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: 'blue' | 'green' | 'red' }) {
-  const bg = tone === 'blue' ? 'bg-[#eef3ff]' : tone === 'green' ? 'bg-[#eaf5ef]' : tone === 'red' ? 'bg-[#fff0f1]' : 'bg-[#f9fafb]';
-  const fg = tone === 'blue' ? 'text-[#3479e6]' : tone === 'green' ? 'text-[#16804a]' : tone === 'red' ? 'text-[#b32642]' : 'text-[#20283b]';
+/** Compact total / paid / due cell used inside the purchase dialog. */
+function MiniStat({ label, value, tone, filled }: { label: string; value: string; tone?: 'success' | 'danger'; filled?: boolean }) {
+  const fg = tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-ink';
+  const bg = filled ? (tone === 'danger' ? 'bg-danger-soft' : tone === 'success' ? 'bg-success-soft' : '') : '';
   return (
-    <div className={`rounded-xl p-3 ${bg}`}>
-      <p className="text-[11px] font-bold text-[#798397] uppercase tracking-wide">{label}</p>
-      <p className={`text-lg font-black mt-0.5 tabular-nums ${fg}`}>{value}</p>
+    <div className={cn('px-3 py-3 text-center min-w-0 transition-colors duration-200', bg)}>
+      <p className={cn('text-xs font-medium', filled ? fg : 'text-muted')}>{label}</p>
+      <p className={cn('text-base sm:text-lg font-bold tabular-nums mt-0.5 truncate', fg)}>{value}</p>
     </div>
   );
 }

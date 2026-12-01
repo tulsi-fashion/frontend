@@ -1,14 +1,25 @@
 'use client';
-import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
-  Plus, Pencil, Trash2, Search, Layers, CheckCircle2, PauseCircle, Inbox, Undo2, Archive, X, Loader2, SlidersHorizontal, ChevronLeft, ChevronRight,
+  Plus, Pencil, Trash2, Layers, CheckCircle2, PauseCircle, Inbox, Undo2, Archive, X, Loader2, SlidersHorizontal, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { cn } from '../../lib/utils';
 import { showToast } from './Toast';
 import Modal from './Modal';
 import Select from './Select';
 import DatePicker from './DatePicker';
-import TopBar from '../layout/TopBar';
+import Button, { IconButton } from './Button';
+import Input, { SearchInput } from './Input';
+import Field from './Field';
+import Card from './Card';
+import { StatusBadge } from './Badge';
+import StatCard from './StatCard';
+import Segmented from './Segmented';
+import ConfirmDialog from './ConfirmDialog';
+import { EmptyState, Spinner } from './Feedback';
+import { TableWrap, THead, Th, TBody, Td, TEmpty } from './Table';
+import PageHeader, { PageBody } from '../layout/TopBar';
 
 export interface MasterRow {
   id: string;
@@ -83,11 +94,8 @@ function CountUp({ value }: { value: number }) {
   return <>{shown}</>;
 }
 
-const input =
-  'w-full px-3 py-2.5 rounded-lg border border-[#e5e9f0] text-sm text-[#20283b] placeholder:text-[#c2cad6] focus:outline-none focus:ring-2 focus:ring-[#237a59]/25 focus:border-[#237a59]';
-const label = 'block text-xs font-bold text-[#798397] uppercase tracking-wide mb-1.5';
-
-function Switch({ on, busy, onClick, title }: { on: boolean; busy?: boolean; onClick: () => void; title: string }) {
+/** Row on/off switch with an inline busy spinner (kit Switch has no busy state). */
+function RowSwitch({ on, busy, onClick, title }: { on: boolean; busy?: boolean; onClick: () => void; title: string }) {
   return (
     <button
       type="button"
@@ -97,16 +105,31 @@ function Switch({ on, busy, onClick, title }: { on: boolean; busy?: boolean; onC
       disabled={busy}
       title={title}
       onClick={onClick}
-      className={`relative w-10 h-[22px] rounded-full flex-shrink-0 transition-colors duration-300 ease-out ${on ? 'bg-[#237a59]' : 'bg-[#cfd6e2]'} ${busy ? 'cursor-wait' : 'active:scale-95'}`}
+      className={cn(
+        'relative w-10 h-[22px] rounded-full shrink-0 transition-colors duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        on ? 'bg-primary' : 'bg-line-strong',
+        busy ? 'cursor-wait' : 'active:scale-95',
+      )}
     >
       <span
-        className={`absolute top-[3px] left-[3px] w-4 h-4 rounded-full bg-white shadow flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] ${on ? 'translate-x-[18px]' : ''}`}
+        className={cn(
+          'absolute top-[3px] left-[3px] w-4 h-4 rounded-full bg-white shadow-sm flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]',
+          on && 'translate-x-[18px]',
+        )}
       >
-        {busy && <Loader2 className={`w-3 h-3 animate-spin ${on ? 'text-[#237a59]' : 'text-[#98a2b6]'}`} />}
+        {busy && <Loader2 className={cn('w-3 h-3 animate-spin', on ? 'text-primary' : 'text-faint')} />}
       </span>
     </button>
   );
 }
+
+const SORT_OPTIONS = [
+  { value: 'default', label: 'Default order' },
+  { value: 'name_asc', label: 'Name A to Z' },
+  { value: 'name_desc', label: 'Name Z to A' },
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+];
 
 export default function MasterManager(p: Props) {
   const [rows, setRows] = useState<MasterRow[]>([]);
@@ -131,17 +154,10 @@ export default function MasterManager(p: Props) {
   const [saving, setSaving] = useState(false);
   const [optimistic, setOptimistic] = useState<Record<string, boolean>>({}); // switch position while the API call runs
   const [leaving, setLeaving] = useState<Set<string>>(new Set()); // rows animating out
-  const [flash, setFlash] = useState<Record<string, 'create' | 'update'>>({}); // rows animating in / updated
+  const [flash] = useState<Record<string, 'create' | 'update'>>({}); // rows animating in / updated
   const [fresh, setFresh] = useState(false); // stagger rows right after a fetch
-  const [pill, setPill] = useState({ left: 0, width: 0 });
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [confirmRow, setConfirmRow] = useState<MasterRow | null>(null); // row awaiting delete confirmation
   const reqId = useRef(0);
-
-  // sliding highlight behind the active status tab
-  useLayoutEffect(() => {
-    const el = tabRefs.current[filter];
-    if (el) setPill({ left: el.offsetLeft, width: el.offsetWidth });
-  }, [filter, counts]);
 
   const load = useCallback(async () => {
     const id = ++reqId.current;
@@ -184,7 +200,6 @@ export default function MasterManager(p: Props) {
   useEffect(() => { setPage(1); }, [filter, search, sort, from, to, limit]);
 
   const filtersActive = search !== '' || filter !== 'all' || sort !== 'default' || from !== '' || to !== '';
-  const advancedActive = sort !== 'default' || from !== '' || to !== '';
   function resetFilters() { setSearch(''); setFilter('all'); setSort('default'); setFrom(''); setTo(''); setPage(1); }
 
   function openAdd() {
@@ -291,344 +306,334 @@ export default function MasterManager(p: Props) {
     act(r, () => api.patch(`${p.basePath}/${r.id}/restore`, {}),
       `${r.name} restored (inactive, switch it on to use)`, 'Failed to restore', s => ({ ...s, is_deleted: false, is_active: false }));
 
+
+  // delete goes through a ConfirmDialog instead of window.confirm
   function remove(r: MasterRow) {
-    if (!confirm(`Delete ${p.singular.toLowerCase()} "${r.name}"? Existing products keep their value.`)) return;
-    act(r, () => api.delete(`${p.basePath}/${r.id}`), `${p.singular} deleted`, 'Failed to delete', s => ({ ...s, is_deleted: true, is_active: false }));
+    setConfirmRow(r);
+  }
+  async function confirmRemove() {
+    const r = confirmRow;
+    if (!r) return;
+    await act(r, () => api.delete(`${p.basePath}/${r.id}`), `${p.singular} deleted`, 'Failed to delete', s => ({ ...s, is_deleted: true, is_active: false }));
+    setConfirmRow(null);
   }
 
   const stats = [
-    { key: 'all', text: `Total ${p.title}`, icon: Layers, tone: 'bg-[#eaf1fd] text-[#3479e6]' },
-    { key: 'active', text: 'Active', icon: CheckCircle2, tone: 'bg-[#e6f5eb] text-[#16804a]' },
-    { key: 'inactive', text: 'Inactive', icon: PauseCircle, tone: 'bg-[#fff8e8] text-[#a55b00]' },
-    { key: 'deleted', text: 'Deleted', icon: Archive, tone: 'bg-[#fff0f1] text-[#b32642]' },
+    { key: 'all', text: `Total ${p.title.toLowerCase()}`, icon: Layers, tone: 'primary' },
+    { key: 'active', text: 'Active', icon: CheckCircle2, tone: 'success' },
+    { key: 'inactive', text: 'Inactive', icon: PauseCircle, tone: 'warning' },
+    { key: 'deleted', text: 'Deleted', icon: Archive, tone: 'danger' },
   ] as const;
 
   const colCount = p.hasSortOrder ? 6 : 5;
+  const dateActive = from !== '' || to !== '';
+
+  const pageItems = Array.from({ length: totalPages }, (_, i) => i + 1)
+    .filter(n => n === 1 || n === totalPages || Math.abs(n - page) <= 1)
+    .reduce<(number | 'dots')[]>((acc, n, i, arr) => {
+      if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('dots');
+      acc.push(n);
+      return acc;
+    }, []);
 
   return (
     <div>
-      <TopBar
-        title={p.title}
-        actions={
-          <button
-            onClick={openAdd}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#237a59] text-white text-sm font-semibold shadow-md shadow-[#237a59]/20 hover:bg-[#1c6348] active:scale-95 transition-all"
-          >
-            <Plus className="w-4 h-4" /> Add {p.singular}
-          </button>
-        }
-      />
-      {/* thin top progress bar while any request is running */}
-      <div className={`h-0.5 overflow-hidden bg-transparent ${loading ? '' : 'opacity-0'}`}>
-        <div className="h-full w-1/3 bg-[#237a59] animate-[slide_1s_ease-in-out_infinite]" />
-      </div>
       <style>{`
-        @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
-        @keyframes rowIn{0%{opacity:0;transform:translateY(-8px);background:#e6f5eb}60%{background:#e6f5eb}100%{opacity:1;transform:none;background:transparent}}
-        @keyframes rowLoad{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-        @keyframes rowSlideOut{0%{opacity:1;transform:none;background:#fff0f1}45%{opacity:0;transform:translateX(28px);background:#fff0f1}100%{opacity:0;transform:translateX(28px)}}
-        @keyframes cellCollapse{0%,45%{max-height:44px;padding-top:.875rem;padding-bottom:.875rem}100%{max-height:0;padding-top:0;padding-bottom:0}}
-        .row-in{animation:rowIn .6s cubic-bezier(.2,.8,.2,1)}
-        .row-out{animation:rowSlideOut .56s ease-in forwards;pointer-events:none}
-        .row-out td{overflow:hidden;animation:cellCollapse .56s ease-in forwards}
-        .row-out td>*{max-height:inherit}
-        .row-load{animation:rowLoad .35s cubic-bezier(.2,.8,.2,1) both}
+        @keyframes mmSlide{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+        @keyframes mmRowIn{0%{opacity:0;transform:translateY(-8px);background:var(--color-success-soft)}60%{background:var(--color-success-soft)}100%{opacity:1;transform:none;background:transparent}}
+        @keyframes mmRowLoad{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+        @keyframes mmRowOut{0%{opacity:1;transform:none;background:var(--color-danger-soft)}45%{opacity:0;transform:translateX(28px);background:var(--color-danger-soft)}100%{opacity:0;transform:translateX(28px)}}
+        @keyframes mmCellCollapse{0%,45%{max-height:52px;padding-top:.75rem;padding-bottom:.75rem}100%{max-height:0;padding-top:0;padding-bottom:0}}
+        .mm-row-in{animation:mmRowIn .6s cubic-bezier(.2,.8,.2,1)}
+        .mm-row-out{animation:mmRowOut .56s ease-in forwards;pointer-events:none}
+        .mm-row-out td{overflow:hidden;animation:mmCellCollapse .56s ease-in forwards}
+        .mm-row-out td>*{max-height:inherit}
+        .mm-row-load{animation:mmRowLoad .35s cubic-bezier(.2,.8,.2,1) both}
       `}</style>
 
-      <div className="p-4 sm:p-6 w-full space-y-5">
-        {/* Stats (click to filter) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {stats.map(({ key, text, icon: Icon, tone }) => (
-            <button
+      <PageHeader
+        title={p.title}
+        subtitle={`Manage the ${p.title.toLowerCase()} used across products and billing`}
+        actions={<Button icon={Plus} onClick={openAdd}>Add {p.singular.toLowerCase()}</Button>}
+      />
+
+      <PageBody>
+        {/* KPI tiles double as quick filters */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {stats.map(({ key, text, icon, tone }) => (
+            <StatCard
               key={key}
+              label={text}
+              icon={icon}
+              tone={tone}
+              value={<CountUp value={counts[key]} />}
               onClick={() => setFilter(key)}
-              className={`flex items-center gap-4 p-4 rounded-2xl bg-white border text-left transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[.98] ${
-                filter === key ? 'border-[#237a59] ring-2 ring-[#237a59]/15' : 'border-[#e5e9f0]'
-              }`}
-            >
-              <span className={`w-11 h-11 rounded-xl flex items-center justify-center ${tone}`}>
-                <Icon className="w-5 h-5" />
-              </span>
-              <span>
-                <span className="block text-2xl font-extrabold text-[#20283b] leading-none tabular-nums"><CountUp value={counts[key]} /></span>
-                <span className="block text-xs font-semibold text-[#798397] mt-1">{text}</span>
-              </span>
-            </button>
+              className={cn(
+                'transition-all duration-200 active:scale-[.98]',
+                filter === key && 'border-primary ring-2 ring-primary/15',
+              )}
+            />
           ))}
         </div>
 
-        {/* Filters */}
-        <div className="rounded-2xl bg-white border border-[#e5e9f0] p-3 sm:p-4 space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#798397] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder={`Search ${p.title.toLowerCase()} by name...`}
-                className={`${input} pl-10 pr-10`}
-              />
-              {loading && search && <Loader2 className="w-4 h-4 animate-spin text-[#237a59] absolute right-3.5 top-1/2 -translate-y-1/2" />}
-            </div>
-
-            <div className="relative flex items-center gap-1 p-1 rounded-xl bg-[#f1f3f7] self-start lg:self-auto overflow-x-auto max-w-full">
-              <span
-                className="absolute top-1 bottom-1 rounded-lg bg-white shadow-sm transition-all duration-300 ease-out"
-                style={{ left: pill.left, width: pill.width }}
-              />
-              {(['all', 'active', 'inactive', 'deleted'] as Filter[]).map(f => (
-                <button
-                  key={f}
-                  ref={el => { tabRefs.current[f] = el; }}
-                  onClick={() => setFilter(f)}
-                  className={`relative z-10 px-3.5 py-1.5 rounded-lg text-xs font-bold capitalize transition-colors duration-200 whitespace-nowrap ${
-                    filter === f ? 'text-[#237a59]' : 'text-[#798397] hover:text-[#20283b]'
-                  }`}
-                >
-                  {f} <span className="opacity-60">({counts[f]})</span>
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setShowAdvanced(v => !v)}
-              className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-bold border transition-colors ${
-                showAdvanced || advancedActive ? 'border-[#237a59] text-[#237a59] bg-[#f1faf5]' : 'border-[#e5e9f0] text-[#798397] hover:bg-[#f5f7fb]'
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" /> Advanced
-              {advancedActive && <span className="w-1.5 h-1.5 rounded-full bg-[#237a59]" />}
-            </button>
-
-            {filtersActive && (
-              <button onClick={resetFilters} className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold text-[#b32642] bg-[#fff0f1] hover:bg-[#ffe3e6]">
-                <X className="w-3.5 h-3.5" /> Clear
-              </button>
-            )}
+        <Card padding="none" className="relative overflow-hidden">
+          {/* thin progress bar while any request is running */}
+          <div className={cn('absolute top-0 inset-x-0 h-0.5 overflow-hidden z-20 transition-opacity duration-200', !loading && 'opacity-0')}>
+            <div className="h-full w-1/3 bg-primary animate-[mmSlide_1s_ease-in-out_infinite]" />
           </div>
 
-          {/* collapsible panel: animates height via grid rows */}
-          <div className={`grid transition-all duration-300 ease-out ${showAdvanced ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-            <div className="overflow-hidden">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[#eef1f6]">
-              <div>
-                <label className={label}>Sort by</label>
-                <Select
-                  value={sort}
-                  onChange={v => setSort(v as Sort)}
-                  options={[
-                    { value: 'default', label: 'Default' },
-                    { value: 'name_asc', label: 'Name A to Z' },
-                    { value: 'name_desc', label: 'Name Z to A' },
-                    { value: 'newest', label: 'Newest first' },
-                    { value: 'oldest', label: 'Oldest first' },
-                  ]}
+          {/* Toolbar */}
+          <div className="px-4 sm:px-5 pt-4 pb-3 space-y-3 border-b border-line-soft">
+            <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+              <Segmented<Filter>
+                value={filter}
+                onChange={setFilter}
+                className="self-start"
+                options={(['all', 'active', 'inactive', 'deleted'] as Filter[]).map(f => ({
+                  value: f,
+                  label: f.charAt(0).toUpperCase() + f.slice(1),
+                  count: counts[f],
+                }))}
+              />
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 xl:ml-auto w-full xl:w-auto">
+                <SearchInput
+                  value={search}
+                  onChange={setSearch}
+                  placeholder={`Search ${p.title.toLowerCase()}…`}
+                  inputSize="sm"
+                  wrapperClassName="flex-1 sm:min-w-56"
                 />
-              </div>
-              <div>
-                <label className={label}>Created from</label>
-                <DatePicker value={from} max={to || undefined} onChange={setFrom} placeholder="From date" />
-              </div>
-              <div>
-                <label className={label}>Created to</label>
-                <DatePicker value={to} min={from || undefined} onChange={setTo} placeholder="To date" />
-              </div>
+                <div className="flex items-center gap-2">
+                  <Select
+                    compact
+                    searchable={false}
+                    value={sort}
+                    onChange={v => setSort(v as Sort)}
+                    options={SORT_OPTIONS}
+                    className="flex-1 sm:w-44"
+                  />
+                  <Button
+                    size="sm"
+                    variant={showAdvanced || dateActive ? 'soft' : 'secondary'}
+                    icon={SlidersHorizontal}
+                    onClick={() => setShowAdvanced(v => !v)}
+                    className="h-9"
+                    aria-expanded={showAdvanced}
+                  >
+                    Dates
+                    {dateActive && <span className="w-1.5 h-1.5 rounded-full bg-primary tf-fade-in" />}
+                  </Button>
+                  {filtersActive && (
+                    <Button size="sm" variant="ghost" icon={X} onClick={resetFilters} className="h-9 tf-fade-in">
+                      Reset
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Table */}
-        <div className="relative rounded-2xl bg-white border border-[#e5e9f0] shadow-sm overflow-hidden">
-          <div
-            className={`absolute inset-0 z-10 bg-white/60 backdrop-blur-[1px] flex items-center justify-center transition-opacity duration-200 ${
-              loading && rows.length > 0 ? 'opacity-100' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            <Loader2 className="w-7 h-7 animate-spin text-[#237a59]" />
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm table-fixed min-w-[640px]">
-              <thead>
-                <tr className="bg-[#f5f7fb] border-b border-[#e5e9f0] text-[11px] font-bold text-[#798397] uppercase tracking-wider">
-                  <th className="pl-5 pr-2 py-3.5 text-left w-14">#</th>
-                  <th className="px-4 py-3.5 text-left">{p.singular}</th>
-                  {p.hasSortOrder && <th className="px-4 py-3.5 text-left w-24">Order</th>}
-                  <th className="px-4 py-3.5 text-left w-36">Status</th>
-                  <th className="px-4 py-3.5 text-left w-28">Active</th>
-                  <th className="pl-4 pr-5 py-3.5 text-right w-40">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#eef1f6]">
-                {loading && rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={colCount} className="py-16">
-                      <div className="flex flex-col items-center gap-3 text-[#798397]">
-                        <Loader2 className="w-8 h-8 animate-spin text-[#237a59]" />
-                        <span className="text-sm font-medium">Loading {p.title.toLowerCase()}...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={colCount} className="py-14">
-                      <div className="flex flex-col items-center text-center">
-                        <span className="w-14 h-14 rounded-2xl bg-[#f5f7fb] flex items-center justify-center mb-3">
-                          <Inbox className="w-7 h-7 text-[#98a2b6]" />
-                        </span>
-                        <p className="font-bold text-[#20283b]">No {p.title.toLowerCase()} found</p>
-                        <p className="text-sm text-[#798397] mt-1 mb-4">
-                          {!filtersActive ? `Add your first ${p.singular.toLowerCase()} to use it in products.` : 'Try another filter or search.'}
-                        </p>
-                        {!filtersActive && (
-                          <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#237a59] text-white text-sm font-semibold hover:bg-[#1c6348]">
-                            <Plus className="w-4 h-4" /> Add {p.singular}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : rows.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    className={`hover:bg-[#f9fbfd] transition-colors ${
-                      leaving.has(r.id) ? 'row-out' : flash[r.id] === 'create' ? 'row-in' : fresh ? 'row-load' : ''
-                    }`}
-                    style={fresh && !leaving.has(r.id) && !flash[r.id] ? { animationDelay: `${Math.min(i, 12) * 35}ms` } : undefined}
-                  >
-                    <td className="pl-5 pr-2 py-3.5 text-xs font-semibold text-[#98a2b6]">{(page - 1) * limit + i + 1}</td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-extrabold ${r.is_deleted ? 'bg-[#fff0f1] text-[#b32642]' : r.is_active ? 'bg-[#e6f5eb] text-[#237a59]' : 'bg-[#eef1f6] text-[#98a2b6]'}`}>
-                          {r.name.charAt(0).toUpperCase()}
-                        </span>
-                        <span className={`truncate font-semibold ${r.is_active && !r.is_deleted ? 'text-[#20283b]' : 'text-[#98a2b6]'}`}>{r.name}</span>
-                      </div>
-                    </td>
-                    {p.hasSortOrder && <td className="px-4 py-3.5 text-[#798397] font-medium">{r.sort_order}</td>}
-                    <td className="px-4 py-3.5">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${r.is_deleted ? 'bg-[#fff0f1] text-[#b32642]' : r.is_active ? 'bg-[#e6f5eb] text-[#16804a]' : 'bg-[#f1f3f7] text-[#798397]'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${r.is_deleted ? 'bg-[#b32642]' : r.is_active ? 'bg-[#16804a]' : 'bg-[#98a2b6]'}`} />
-                        {r.is_deleted ? 'Deleted' : r.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      {r.is_deleted
-                        ? <span className="text-xs text-[#98a2b6]">-</span>
-                        : <Switch on={optimistic[r.id] ?? r.is_active} busy={busyId === r.id} onClick={() => toggle(r)} title={r.is_active ? 'Deactivate' : 'Activate'} />}
-                    </td>
-                    <td className="pl-4 pr-5 py-3.5">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {r.is_deleted ? (
-                          <button
-                            disabled={busyId === r.id}
-                            onClick={() => restore(r)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[#237a59] bg-[#e6f5eb] hover:bg-[#d3eddc] transition-colors disabled:opacity-60"
-                          >
-                            {busyId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Restore
-                          </button>
-                        ) : (
-                          <>
-                            <button disabled={busyId === r.id} onClick={() => openEdit(r)} title="Edit" className="p-2 rounded-lg text-[#798397] hover:bg-[#eaf1fd] hover:text-[#3479e6] transition-all active:scale-90 disabled:opacity-50">
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button disabled={busyId === r.id} onClick={() => remove(r)} title="Delete" className="p-2 rounded-lg text-[#798397] hover:bg-[#fff0f1] hover:text-[#b32642] transition-all active:scale-90 disabled:opacity-50">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-5 py-3 border-t border-[#eef1f6] bg-[#fafbfd] flex items-center justify-between flex-wrap gap-3">
-            <span className="text-xs text-[#798397]">
-              Showing <span className="font-bold text-[#20283b] tabular-nums">{rows.length ? (page - 1) * limit + 1 : 0}–{(page - 1) * limit + rows.length}</span> of <span className="font-bold text-[#20283b] tabular-nums">{total}</span>
-            </span>
-            <div className="flex items-center gap-4 flex-wrap">
-            {total > 0 && (
-              <div className="flex items-center gap-1">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-90"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1)
-                  .filter(n => n === 1 || n === totalPages || Math.abs(n - page) <= 1)
-                  .reduce<(number | 'dots')[]>((acc, n, i, arr) => {
-                    if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('dots');
-                    acc.push(n);
-                    return acc;
-                  }, [])
-                  .map((n, i) =>
-                    n === 'dots' ? (
-                      <span key={`d${i}`} className="px-1 text-xs text-[#98a2b6]">...</span>
-                    ) : (
-                      <button
-                        key={n}
-                        onClick={() => setPage(n)}
-                        className={`min-w-7 h-7 rounded-lg text-xs font-bold transition-all active:scale-90 ${
-                          page === n
-                            ? 'bg-[#237a59] text-white shadow-sm'
-                            : 'text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b]'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    )
-                  )}
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  className="p-1.5 rounded-lg text-[#798397] hover:bg-[#f1f3f7] hover:text-[#20283b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-90"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-              <div className="flex items-center gap-2 text-xs text-[#798397]">
-                <label className="font-semibold uppercase tracking-wide whitespace-nowrap">Rows per page</label>
-                <div className="w-24">
-                  <Select
-                    value={String(limit)}
-                    onChange={v => setLimit(Number(v))}
-                    options={PAGE_SIZE_OPTIONS.map(n => ({ value: String(n), label: String(n) }))}
-                    searchable={false}
-                  />
+            {/* collapsible date range: animates height via grid rows */}
+            <div className={cn('grid transition-all duration-300 ease-out', showAdvanced ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+              <div className="overflow-hidden">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:max-w-xl gap-3 pt-1 pb-1">
+                  <Field label="Created from">
+                    <DatePicker value={from} max={to || undefined} onChange={setFrom} placeholder="From date" />
+                  </Field>
+                  <Field label="Created to">
+                    <DatePicker value={to} min={from || undefined} onChange={setTo} placeholder="To date" />
+                  </Field>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <Modal open={open} onClose={() => !saving && setOpen(false)} title={editing ? `Edit ${p.singular}` : `Add ${p.singular}`} maxWidth="max-w-md">
-        <form onSubmit={save} className="space-y-4">
-          <div>
-            <label className={label}>Name *</label>
-            <input autoFocus value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className={input} />
-          </div>
-          {p.hasSortOrder && (
-            <div>
-              <label className={label}>Order</label>
-              <input type="number" min={0} value={form.sort_order} onChange={e => setForm(f => ({ ...f, sort_order: e.target.value }))} className={input} />
+          {/* Table */}
+          <div className="relative">
+            <div
+              className={cn(
+                'absolute inset-0 z-10 bg-surface/60 backdrop-blur-[1px] flex items-center justify-center transition-opacity duration-200',
+                loading && rows.length > 0 ? 'opacity-100' : 'opacity-0 pointer-events-none',
+              )}
+            >
+              <Spinner className="w-7 h-7" />
             </div>
-          )}
-          {error && <p className="text-xs text-[#b32642]">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" disabled={saving} onClick={() => setOpen(false)} className="px-4 py-2 rounded-lg border border-[#e5e9f0] text-sm font-semibold text-[#798397] hover:bg-[#f5f7fb] disabled:opacity-60">Cancel</button>
-            <button disabled={saving} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#237a59] text-white text-sm font-semibold hover:bg-[#1c6348] disabled:opacity-60">
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? 'Saving...' : 'Save'}
-            </button>
+            <TableWrap flush className="[&_table]:table-fixed [&_table]:min-w-[640px]">
+              <THead>
+                <Th className="w-14 pl-5">#</Th>
+                <Th>Name</Th>
+                {p.hasSortOrder && <Th className="w-24">Order</Th>}
+                <Th className="w-32">Status</Th>
+                <Th className="w-24">Active</Th>
+                <Th align="right" className="w-36 pr-5">Actions</Th>
+              </THead>
+              <TBody>
+                {loading && rows.length === 0 ? (
+                  <TEmpty colSpan={colCount}>
+                    <div className="py-16 flex flex-col items-center gap-3">
+                      <Spinner className="w-7 h-7" />
+                      <span className="text-sm text-muted">Loading {p.title.toLowerCase()}…</span>
+                    </div>
+                  </TEmpty>
+                ) : rows.length === 0 ? (
+                  <TEmpty colSpan={colCount}>
+                    <EmptyState
+                      icon={Inbox}
+                      title={`No ${p.title.toLowerCase()} found`}
+                      description={!filtersActive ? `Add your first ${p.singular.toLowerCase()} to use it in products.` : 'Try another filter or search.'}
+                      action={!filtersActive
+                        ? <Button icon={Plus} onClick={openAdd}>Add {p.singular.toLowerCase()}</Button>
+                        : <Button variant="secondary" icon={X} onClick={resetFilters}>Reset filters</Button>}
+                    />
+                  </TEmpty>
+                ) : rows.map((r, i) => {
+                  const busy = busyId === r.id;
+                  const state = stateOf(r);
+                  return (
+                    <tr
+                      key={r.id}
+                      className={cn(
+                        'hover:bg-soft transition-colors',
+                        leaving.has(r.id) ? 'mm-row-out' : flash[r.id] === 'create' ? 'mm-row-in' : fresh ? 'mm-row-load' : '',
+                      )}
+                      style={fresh && !leaving.has(r.id) && !flash[r.id] ? { animationDelay: `${Math.min(i, 12) * 35}ms` } : undefined}
+                    >
+                      <Td className="pl-5 text-xs text-faint tabular-nums">{(page - 1) * limit + i + 1}</Td>
+                      <Td>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={cn(
+                              'w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold shrink-0 transition-colors duration-300',
+                              state === 'active' ? 'bg-primary-soft text-primary' : 'bg-subtle text-faint',
+                            )}
+                          >
+                            {r.name.charAt(0).toUpperCase()}
+                          </span>
+                          <span className={cn('truncate font-medium transition-colors duration-300', state === 'active' ? 'text-ink' : 'text-muted')}>
+                            {r.name}
+                          </span>
+                        </div>
+                      </Td>
+                      {p.hasSortOrder && <Td className="text-muted tabular-nums">{r.sort_order}</Td>}
+                      <Td><StatusBadge status={state} /></Td>
+                      <Td>
+                        {r.is_deleted
+                          ? <span className="text-xs text-faint">—</span>
+                          : <RowSwitch on={optimistic[r.id] ?? r.is_active} busy={busy} onClick={() => toggle(r)} title={r.is_active ? 'Deactivate' : 'Activate'} />}
+                      </Td>
+                      <Td align="right" className="pr-5">
+                        <div className="flex items-center justify-end gap-1">
+                          {r.is_deleted ? (
+                            <Button size="xs" variant="soft" icon={Undo2} loading={busy} onClick={() => restore(r)}>
+                              Restore
+                            </Button>
+                          ) : (
+                            <>
+                              <IconButton size="sm" icon={Pencil} label="Edit" disabled={busy} onClick={() => openEdit(r)} />
+                              <IconButton size="sm" variant="danger" icon={Trash2} label="Delete" disabled={busy} onClick={() => remove(r)} />
+                            </>
+                          )}
+                        </div>
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </TBody>
+            </TableWrap>
           </div>
+
+          {/* Pagination */}
+          <div className="px-4 sm:px-5 py-3 border-t border-line-soft bg-soft flex items-center justify-between flex-wrap gap-3">
+            <span className="text-xs text-muted">
+              Showing <span className="font-semibold text-ink tabular-nums">{rows.length ? (page - 1) * limit + 1 : 0}–{(page - 1) * limit + rows.length}</span> of <span className="font-semibold text-ink tabular-nums">{total}</span>
+            </span>
+            <div className="flex items-center gap-4 flex-wrap">
+              <div className="flex items-center gap-2 text-xs text-muted">
+                <span className="whitespace-nowrap">Rows per page</span>
+                <Select
+                  compact
+                  searchable={false}
+                  value={String(limit)}
+                  onChange={v => setLimit(Number(v))}
+                  options={PAGE_SIZE_OPTIONS.map(n => ({ value: String(n), label: String(n) }))}
+                  className="w-20"
+                />
+              </div>
+              {total > 0 && (
+                <div className="flex items-center gap-1">
+                  <IconButton size="sm" icon={ChevronLeft} label="Previous page" disabled={page <= 1} onClick={() => setPage(x => Math.max(1, x - 1))} />
+                  {pageItems.map((n, i) =>
+                    n === 'dots' ? (
+                      <span key={`d${i}`} className="px-1 text-xs text-faint">…</span>
+                    ) : (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setPage(n)}
+                        aria-current={page === n ? 'page' : undefined}
+                        className={cn(
+                          'min-w-7 h-7 px-1.5 rounded-md text-xs font-medium tabular-nums transition-all duration-200 active:scale-90',
+                          page === n ? 'bg-primary text-white shadow-sm' : 'text-muted hover:bg-subtle hover:text-ink',
+                        )}
+                      >
+                        {n}
+                      </button>
+                    ),
+                  )}
+                  <IconButton size="sm" icon={ChevronRight} label="Next page" disabled={page >= totalPages} onClick={() => setPage(x => Math.min(totalPages, x + 1))} />
+                </div>
+              )}
+            </div>
+          </div>
+        </Card>
+      </PageBody>
+
+      <Modal
+        open={open}
+        onClose={() => !saving && setOpen(false)}
+        title={editing ? `Edit ${p.singular.toLowerCase()}` : `Add ${p.singular.toLowerCase()}`}
+        description={editing ? `Rename or reorder "${editing.name}".` : `Create a new ${p.singular.toLowerCase()} for your products.`}
+        icon={editing ? Pencil : Plus}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" form="master-form" loading={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : `Add ${p.singular.toLowerCase()}`}</Button>
+          </>
+        }
+      >
+        <form id="master-form" onSubmit={save} className="space-y-4">
+          <Field label="Name" required error={error || undefined}>
+            <Input
+              autoFocus
+              value={form.name}
+              invalid={!!error}
+              placeholder={`${p.singular} name`}
+              onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+            />
+          </Field>
+          {p.hasSortOrder && (
+            <Field label="Display order" hint="Lower numbers appear first.">
+              <Input
+                type="number"
+                min={0}
+                value={form.sort_order}
+                className="tabular-nums"
+                onChange={e => setForm(f => ({ ...f, sort_order: e.target.value }))}
+              />
+            </Field>
+          )}
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={!!confirmRow}
+        onClose={() => setConfirmRow(null)}
+        onConfirm={confirmRemove}
+        loading={!!confirmRow && busyId === confirmRow.id}
+        title={`Delete ${p.singular.toLowerCase()}?`}
+        message={confirmRow ? <>&ldquo;{confirmRow.name}&rdquo; will be moved to Deleted. Existing products keep their value, and you can restore it later.</> : null}
+        confirmLabel="Delete"
+      />
     </div>
   );
 }

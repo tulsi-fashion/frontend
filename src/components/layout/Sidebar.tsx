@@ -2,41 +2,95 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  LayoutDashboard, Package, Barcode, ShoppingCart,
-  CreditCard, Users, TrendingUp, Settings, LogOut, Tags, Ruler, FileText, Truck, Wallet,
-} from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { api } from '../../lib/api';
+import { cn } from '../../lib/utils';
+import { NAV_GROUPS, isActive } from './nav';
 
-const NAV = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/products', label: 'Products & Stock', icon: Package },
-  { href: '/categories', label: 'Categories', icon: Tags },
-  { href: '/sizes', label: 'Sizes', icon: Ruler },
-  { href: '/barcodes', label: 'Barcodes & Labels', icon: Barcode },
-  { href: '/billing', label: 'New Bill', icon: ShoppingCart },
-  { href: '/bills', label: 'Bill History', icon: FileText },
-  { href: '/partial-payments', label: 'Partial Payments', icon: CreditCard },
-  { href: '/customers', label: 'Customers', icon: Users },
-  { href: '/vendors', label: 'Vendors', icon: Truck },
-  { href: '/expenses', label: 'Expenses', icon: Wallet },
-  { href: '/reports', label: 'Reports', icon: TrendingUp },
-  { href: '/settings', label: 'Settings', icon: Settings },
-];
+/** Shop mark + name, styled for the dark sidebar. Shows the owner's photo when set (original behaviour). */
+export function Brand({ profilePic, compact }: { profilePic?: string; compact?: boolean }) {
+  const size = compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl';
+  return (
+    <div className="flex items-center gap-3 min-w-0">
+      {profilePic ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={profilePic} alt="Profile" className={cn(size, 'object-cover shadow-lg shrink-0')} />
+      ) : (
+        <span className={cn(size, 'bg-primary flex items-center justify-center shadow-lg shadow-primary/30 shrink-0')}>
+          <span className={cn('text-white font-black tracking-tight', compact ? 'text-xs' : 'text-sm')}>TF</span>
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="text-white font-bold text-sm tracking-tight leading-none truncate">Tulshi Fashion</p>
+        {!compact && <p className="text-sidebar-muted text-[10px] tracking-[1.5px] uppercase mt-1">Invoice · Inventory</p>}
+      </div>
+    </div>
+  );
+}
 
-export default function Sidebar() {
+/** Navigation on the dark sidebar, split into labelled sections; shared by desktop sidebar and mobile drawer. */
+export function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { logout } = useAuthStore();
-  const [profilePic, setProfilePic] = useState('');
+  return (
+    <nav className="space-y-4">
+      {NAV_GROUPS.map((group, gi) => (
+        <div key={group.label} className={cn(gi > 0 && 'pt-4 border-t border-white/[0.06]')}>
+          <p className="px-3 mb-1.5 text-[10px] font-semibold text-sidebar-muted uppercase tracking-[1.5px]">{group.label}</p>
+          <div className="space-y-1">
+            {group.items.map(({ href, label, icon: Icon }) => {
+              const active = isActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={onNavigate}
+                  className={cn(
+                    'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium group',
+                    active
+                      ? 'bg-primary text-white shadow-md shadow-primary/30'
+                      : 'text-sidebar-text hover:bg-sidebar-hover hover:text-white',
+                  )}
+                >
+                  <Icon className={cn('w-4 h-4 shrink-0 transition-colors', active ? 'text-white' : 'text-sidebar-muted group-hover:text-sidebar-text')} />
+                  <span className="truncate">{label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+}
 
+export function useProfilePic() {
+  const [pic, setPic] = useState('');
   useEffect(() => {
     api.get('/api/settings').then(res => {
-      const pic = res?.success?.data?.user?.profile_pic;
-      if (pic) setProfilePic(pic);
+      const p = res?.success?.data?.user?.profile_pic;
+      if (p) setPic(p);
     }).catch(() => {});
   }, []);
+  return pic;
+}
+
+export function SignOutButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-sidebar-muted hover:bg-sidebar-hover hover:text-white group"
+    >
+      <LogOut className="w-4 h-4 shrink-0 group-hover:text-sidebar-text" />
+      <span>Sign Out</span>
+    </button>
+  );
+}
+
+export default function Sidebar() {
+  const router = useRouter();
+  const { logout } = useAuthStore();
+  const profilePic = useProfilePic();
 
   function handleLogout() {
     logout();
@@ -44,54 +98,17 @@ export default function Sidebar() {
   }
 
   return (
-    <aside className="hidden lg:flex flex-col w-[244px] min-h-screen bg-[#20273d] flex-shrink-0">
-      {/* Brand */}
+    <aside className="tf-no-print hidden lg:flex flex-col w-[244px] h-screen bg-sidebar flex-shrink-0">
       <div className="px-5 pt-6 pb-5 border-b border-white/[0.07]">
-        <div className="flex items-center gap-3">
-          {profilePic ? (
-            <img src={profilePic} alt="Profile" className="w-10 h-10 rounded-xl object-cover shadow-lg flex-shrink-0" />
-          ) : (
-            <div className="w-10 h-10 bg-[#237a59] rounded-xl flex items-center justify-center shadow-lg shadow-[#237a59]/30 flex-shrink-0">
-              <span className="text-white font-black text-sm tracking-tight">TF</span>
-            </div>
-          )}
-          <div>
-            <p className="text-white font-bold text-sm tracking-tight leading-none">Tulshi Fashion</p>
-            <p className="text-[#798397] text-[10px] tracking-[1.5px] uppercase mt-1">INVOICE · INVENTORY</p>
-          </div>
-        </div>
+        <Brand profilePic={profilePic} />
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto scrollbar-none [&::-webkit-scrollbar]:hidden">
-        {NAV.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(href + '/');
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors duration-150 group ${
-                active
-                  ? 'bg-[#3479e6] text-white shadow-md shadow-[#3479e6]/25'
-                  : 'text-[#c2cbdb] hover:bg-white/[0.07] hover:text-white'
-              }`}
-            >
-              <Icon className={`w-4 h-4 flex-shrink-0 ${active ? 'text-white' : 'text-[#798397] group-hover:text-[#c2cbdb]'}`} />
-              <span className="truncate">{label}</span>
-            </Link>
-          );
-        })}
-      </nav>
+      <div className="flex-1 px-3 py-4 overflow-y-auto scrollbar-hide">
+        <NavList />
+      </div>
 
-      {/* Logout */}
-      <div className="px-3 pb-5 pt-2 border-t border-white/[0.07] mt-auto">
-        <button
-          onClick={handleLogout}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[#798397] hover:bg-white/[0.07] hover:text-white transition-colors duration-150 group"
-        >
-          <LogOut className="w-4 h-4 flex-shrink-0 group-hover:text-[#c2cbdb]" />
-          <span>Sign Out</span>
-        </button>
+      <div className="px-3 pb-5 pt-2 border-t border-white/[0.07]">
+        <SignOutButton onClick={handleLogout} />
       </div>
     </aside>
   );
