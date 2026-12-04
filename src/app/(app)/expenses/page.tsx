@@ -6,9 +6,10 @@ import { money, formatDate, today, cn } from '../../../lib/utils';
 import { EXPENSE_CATEGORIES, Expense, PAY_METHODS } from '../../../types';
 import {
   PageHeader, PageBody, Card, CardHeader, Button, IconButton, Input, SearchInput, Field, FormGrid, Badge, Chip,
-  EmptyState, Skeleton, SkeletonRows, Modal, ConfirmDialog, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+  EmptyState, Skeleton, SkeletonRows, RefreshBar, Modal, ConfirmDialog, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
 } from '../../../components/ui';
 import ImageUpload from '../../../components/ui/ImageUpload';
+import { useLoadPhase } from '../../../lib/hooks';
 
 const EMPTY = { category: '', title: '', amount: '', payment_method: 'Cash', date: '', notes: '', receipt_url: '' };
 
@@ -66,6 +67,7 @@ export default function ExpensesPage() {
     const t = setTimeout(load, search ? 300 : 0);
     return () => clearTimeout(t);
   }, [load, search]);
+  const { initialLoading, refreshing } = useLoadPhase(loading);
 
   const allCats = useMemo(() => Array.from(new Set([...EXPENSE_CATEGORIES, ...usedCats])), [usedCats]);
   const maxCat = Math.max(1, ...summary.by_category.map(c => c.total));
@@ -163,12 +165,13 @@ export default function ExpensesPage() {
 
       <PageBody>
         {/* Month overview */}
-        <Card padding="none" className="overflow-hidden">
-          <div className="grid lg:grid-cols-[300px_minmax(0,1fr)]">
+        <Card padding="none" className="overflow-hidden relative">
+          <RefreshBar active={refreshing} />
+          <div className={cn('grid lg:grid-cols-[300px_minmax(0,1fr)] transition-opacity duration-200', refreshing && 'opacity-70')}>
             {/* Total + quick add */}
             <div className="p-5 sm:p-6 bg-soft border-b lg:border-b-0 lg:border-r border-line-soft flex flex-col">
               <p className="text-[13px] font-medium text-muted">Total spent</p>
-              {loading ? (
+              {initialLoading ? (
                 <Skeleton className="h-9 w-40 mt-1.5" />
               ) : (
                 <p key={month + summary.total} className="text-3xl font-bold text-ink tabular-nums tracking-tight mt-1 tf-fade-in">{money(summary.total)}</p>
@@ -200,7 +203,7 @@ export default function ExpensesPage() {
                   <Button size="xs" variant="ghost" icon={X} onClick={() => setCategory('')} className="tf-fade-in">Clear filter</Button>
                 )}
               </div>
-              {loading ? (
+              {initialLoading ? (
                 <SkeletonRows rows={4} rowClassName="h-8" />
               ) : sortedCats.length === 0 ? (
                 <EmptyState icon={PieChart} title="No expenses this month" compact className="py-6" />
@@ -246,11 +249,12 @@ export default function ExpensesPage() {
         </Card>
 
         {/* List */}
-        <Card padding="none">
+        <Card padding="none" className="relative">
+          <RefreshBar active={refreshing} />
           <CardHeader
             bordered
             title="All expenses"
-            description={loading ? 'Loading…' : `${expenses.length} shown${category ? ` in ${category}` : ''}`}
+            description={initialLoading ? 'Loading…' : `${expenses.length} shown${category ? ` in ${category}` : ''}`}
             actions={
               <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
                 <SearchInput value={search} onChange={setSearch} placeholder="Search title or notes…" inputSize="sm" wrapperClassName="flex-1 sm:w-60" />
@@ -265,7 +269,8 @@ export default function ExpensesPage() {
             }
           />
 
-          {loading ? (
+          <div className={cn('transition-opacity duration-200', refreshing && 'opacity-60')}>
+          {initialLoading ? (
             <SkeletonRows rows={5} className="p-4 sm:p-5" />
           ) : expenses.length === 0 ? (
             <EmptyState
@@ -309,6 +314,7 @@ export default function ExpensesPage() {
               </TableWrap>
             </div>
           )}
+          </div>
         </Card>
       </PageBody>
 

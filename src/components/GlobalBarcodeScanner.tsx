@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { api } from '../lib/api';
 import { useCartStore, useEditCartStore, BillableProduct } from '../store/cartStore';
 import { showToast } from './ui/Toast';
+import { dispatchBillScan, isBillCode, ScannedBill } from '../lib/billScan';
 
 // Barcode scanners act as HID keyboards: they fire keystrokes much faster than
 // a human types and terminate with Enter. We detect a scan by requiring that
@@ -28,10 +29,28 @@ export default function GlobalBarcodeScanner() {
       return false;
     }
 
+    /** POS receipt barcode → let the current page handle it, otherwise open the bill. */
+    async function openBill(code: string) {
+      const invoiceNo = code.trim().toUpperCase();
+      const res = await api.get(`/api/sales/invoice/${encodeURIComponent(invoiceNo)}`);
+      const bill = res?.success?.data?.sale as ScannedBill | undefined;
+      if (!bill?.id) {
+        showToast(res?.error?.message || `Bill not found: ${invoiceNo}`, 'error');
+        return;
+      }
+      if (dispatchBillScan(bill)) return; // Customers / New bill / Bill history took it
+      router.push(`/bills/${bill.id}`);
+      showToast(`Opened bill ${bill.invoice_no}`);
+    }
+
     async function lookupAndAdd(code: string) {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       try {
+        if (isBillCode(code)) {
+          await openBill(code);
+          return;
+        }
         const data = await api.get(`/api/products/barcode/${encodeURIComponent(code)}`);
         const product = data?.success?.data?.product as BillableProduct | undefined;
         if (!product?.id) {

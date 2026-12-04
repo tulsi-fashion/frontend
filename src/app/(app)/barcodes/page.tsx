@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
 import { Printer, Search, X, ChevronDown, Tag, Package, CheckCheck, Barcode, QrCode, Minus, Plus, Loader2 } from 'lucide-react';
 import { api } from '../../../lib/api';
@@ -15,11 +16,42 @@ interface BarcodeVariant {
   id: string; product_id: string; barcode: string; size: string;
   selling_price: number; stock: number; photo_url?: string;
 }
-interface LabelItem { variant: BarcodeVariant; productName: string; sku: string; }
+interface LabelItem { variant: BarcodeVariant; productName: string; sku: string; vendorCode: string; }
 interface ProductGroup {
-  baseSku: string; name: string; category: string;
+  baseSku: string; name: string; category: string; vendorCode: string;
   variants: BarcodeVariant[]; photo_url?: string;
 }
+
+/* ── Sticker size: one label = one 50 × 25 mm sticker on the roll ── */
+const STICKER_W_MM = 50;
+const STICKER_H_MM = 25;
+
+/*
+ * Sticker styles are in mm so screen preview and print match 1:1.
+ * Everything is pure black — thermal printers drop light grey text.
+ */
+const STICKER_CSS = `
+  .tf-sticker {
+    width: ${STICKER_W_MM}mm; height: ${STICKER_H_MM}mm;
+    box-sizing: border-box; overflow: hidden; background: #fff; color: #000;
+    padding: 1.2mm 2mm; text-align: center; font-family: Arial, Helvetica, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .tf-sticker p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; color: #000; }
+  .tf-sticker .s-shop  { font-size: 7.5pt; font-weight: 800; line-height: 1.1; }
+  .tf-sticker .s-sku   { font-size: 6.5pt; font-weight: 700; line-height: 1.1; font-family: 'Courier New', monospace; letter-spacing: .02em; }
+  .tf-sticker .s-row   { display: flex; align-items: baseline; justify-content: center; gap: 2.5mm; line-height: 1.1; }
+  .tf-sticker .s-size  { font-size: 7pt; font-weight: 700; }
+  .tf-sticker .s-price { font-size: 10pt; font-weight: 900; }
+  .tf-sticker .s-bars  { width: 100%; height: 8.5mm; display: block; }
+  .tf-sticker .s-code  { font-size: 6pt; font-weight: 700; line-height: 1; font-family: 'Courier New', monospace; }
+  .tf-sticker.qr { flex-direction: row; justify-content: flex-start; gap: 2mm; text-align: left; }
+  .tf-sticker .s-qr    { width: 21mm; height: 21mm; flex-shrink: 0; }
+  .tf-sticker .s-qr svg { width: 100%; height: 100%; display: block; }
+  .tf-sticker .s-col   { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: .6mm; }
+  .tf-sticker .s-col .s-row { justify-content: flex-start; flex-direction: column; align-items: flex-start; gap: .3mm; }
+`;
 
 /* ── Label sticker ───────────────────────────────────────────── */
 function BarcodeLabel({ item, shopName }: { item: LabelItem; shopName: string }) {
@@ -29,20 +61,25 @@ function BarcodeLabel({ item, shopName }: { item: LabelItem; shopName: string })
     import('jsbarcode').then(({ default: JsBarcode }) => {
       try {
         JsBarcode(svgRef.current, item.variant.barcode, {
-          format: 'CODE128', width: 1.6, height: 40,
-          displayValue: true, fontSize: 9, margin: 3,
+          format: 'CODE128', width: 2, height: 60,
+          displayValue: false, margin: 0, background: '#ffffff', lineColor: '#000000',
         });
+        // stretch to the sticker width; bars stay proportional to each other
+        svgRef.current?.setAttribute('preserveAspectRatio', 'none');
       } catch { /* silent */ }
     });
   }, [item.variant.barcode]);
 
   return (
-    <div className="border border-dashed border-gray-300 rounded-lg p-2 text-center bg-white break-inside-avoid" style={{ width: 156 }}>
-      <p className="font-black text-[11px] text-gray-900 leading-snug">{shopName}</p>
-      <p className="text-[9px] text-gray-400 font-mono truncate">{item.sku}</p>
-      <p className="text-[10px] font-bold text-gray-600">SIZE: {item.variant.size}</p>
-      <p className="text-[15px] font-black text-gray-900">₹{item.variant.selling_price}</p>
-      <svg ref={svgRef} className="w-full" />
+    <div className="tf-sticker">
+      <p className="s-shop">{shopName}</p>
+      {item.vendorCode && <p className="s-sku">{item.vendorCode}</p>}
+      <div className="s-row">
+        <span className="s-size">SIZE: {item.variant.size}</span>
+        <span className="s-price">₹{item.variant.selling_price}</span>
+      </div>
+      <svg ref={svgRef} className="s-bars" />
+      <p className="s-code">{item.variant.barcode}</p>
     </div>
   );
 }
@@ -61,17 +98,17 @@ function QrLabel({ item, shopName }: { item: LabelItem; shopName: string }) {
   }, [item.variant.barcode]);
 
   return (
-    <div className="border border-dashed border-gray-300 rounded-lg p-2 text-center bg-white break-inside-avoid" style={{ width: 156 }}>
-      <p className="font-black text-[11px] text-gray-900 leading-snug">{shopName}</p>
-      <p className="text-[9px] text-gray-400 font-mono truncate">{item.sku}</p>
-      <div className="flex items-center gap-2 mt-1 text-left">
-        <div className="w-17 h-17 shrink-0 [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: svg }} />
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold text-gray-600">SIZE: {item.variant.size}</p>
-          <p className="text-[15px] font-black text-gray-900 leading-tight">₹{item.variant.selling_price}</p>
+    <div className="tf-sticker qr">
+      <div className="s-qr" dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="s-col">
+        <p className="s-shop">{shopName}</p>
+        {item.vendorCode && <p className="s-sku">{item.vendorCode}</p>}
+        <div className="s-row">
+          <span className="s-size">SIZE: {item.variant.size}</span>
+          <span className="s-price">₹{item.variant.selling_price}</span>
         </div>
+        <p className="s-code">{item.variant.barcode}</p>
       </div>
-      <p className="text-[9px] font-mono text-gray-700 mt-1 truncate">{item.variant.barcode}</p>
     </div>
   );
 }
@@ -92,7 +129,7 @@ const LIMIT = 20;
 function buildGroups(products: Product[]): ProductGroup[] {
   const map = new Map<string, ProductGroup>();
   for (const p of products) {
-    if (!map.has(p.sku)) map.set(p.sku, { baseSku: p.sku, name: p.name, category: p.category_info?.name || '', variants: [], photo_url: p.photo_url || undefined });
+    if (!map.has(p.sku)) map.set(p.sku, { baseSku: p.sku, name: p.name, category: p.category_info?.name || '', vendorCode: p.vendor_info?.vendor_code || '', variants: [], photo_url: p.photo_url || undefined });
     const g = map.get(p.sku)!;
     for (const v of p.variants || []) {
       if (!g.variants.find(ev => ev.id === v.id))
@@ -123,6 +160,8 @@ export default function BarcodesPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
   const [labels, setLabels] = useState<LabelItem[]>([]);
+  // true only in the browser (document.body exists for the print portal)
+  const portalReady = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [labelType, setLabelType] = useState<LabelType>('barcode');
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -145,7 +184,8 @@ export default function BarcodesPage() {
     finally { setLoadingInitial(false); setLoadingMore(false); }
   }, []);
 
-  useEffect(() => { fetchProducts('', 1, true); }, [fetchProducts]);
+  // on open and on tab revisit: reload the list for whatever is typed in the search box
+  useEffect(() => { fetchProducts(activeSearchRef.current, 1, true); }, [fetchProducts]);
 
   const handleSearch = (value: string) => {
     setSearchTerm(value);
@@ -207,7 +247,7 @@ export default function BarcodesPage() {
     for (const v of selectedGroup.variants) {
       if (!selectedIds.has(v.id)) continue;
       const qty = qtyMap[v.id] ?? 1;
-      for (let i = 0; i < qty; i++) result.push({ variant: v, productName: selectedGroup.name, sku: selectedGroup.baseSku });
+      for (let i = 0; i < qty; i++) result.push({ variant: v, productName: selectedGroup.name, sku: selectedGroup.baseSku, vendorCode: selectedGroup.vendorCode });
     }
     setLabels(result);
     showToast(`${result.length} label${result.length !== 1 ? 's' : ''} ready`);
@@ -226,11 +266,16 @@ export default function BarcodesPage() {
   return (
     <div>
       <style>{`
+        ${STICKER_CSS}
+        .tf-sticker-preview .tf-sticker { outline: 1px dashed #c9ced8; border-radius: 1.5mm; }
         @media print {
-          body * { visibility: hidden !important; }
-          #print-area, #print-area * { visibility: visible !important; }
-          #print-area { display: flex !important; flex-wrap: wrap; gap: 6px; padding: 10px;
-            position: absolute; left: 0; top: 0; width: 100%; }
+          /* one sticker per page, page = sticker */
+          @page { size: ${STICKER_W_MM}mm ${STICKER_H_MM}mm; margin: 0; }
+          html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+          body > *:not(#print-area) { display: none !important; }
+          #print-area { display: block !important; }
+          #print-area .tf-sticker { break-after: page; page-break-after: always; }
+          #print-area .tf-sticker:last-child { break-after: auto; page-break-after: auto; }
         }
         #print-area { display: none; }
         input[type=number]::-webkit-inner-spin-button,
@@ -248,7 +293,7 @@ export default function BarcodesPage() {
       />
 
       <PageBody>
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-5 items-start">
 
           {/* ── Setup ─────────────────────────────────────────────── */}
           <Card padding="none" className="lg:sticky lg:top-4">
@@ -467,8 +512,9 @@ export default function BarcodesPage() {
             />
             <div className="bg-soft min-h-[360px] lg:min-h-[520px]">
               {labels.length > 0 ? (
-                <div className="p-4 sm:p-6">
-                  <div key={labelType} className="flex flex-wrap gap-3 justify-center sm:justify-start tf-fade-in">
+                <div className="p-3 sm:p-4">
+                  {/* as many 50 mm stickers per row as fit — 4 on a normal laptop/desktop screen */}
+                  <div key={labelType} className="tf-sticker-preview grid grid-cols-[repeat(auto-fill,50mm)] gap-2.5 justify-center tf-fade-in">
                     {labels.map((item, i) => (
                       <Label key={`${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
                     ))}
@@ -487,12 +533,15 @@ export default function BarcodesPage() {
         </div>
       </PageBody>
 
-      {/* Hidden print area */}
-      <div id="print-area">
-        {labels.map((item, i) => (
-          <Label key={`print-${labelType}-${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
-        ))}
-      </div>
+      {/* Hidden print area — portalled to <body> so print can hide the whole app shell */}
+      {portalReady && createPortal(
+        <div id="print-area">
+          {labels.map((item, i) => (
+            <Label key={`print-${labelType}-${item.variant.id}-${i}`} type={labelType} item={item} shopName={SHOP_NAME} />
+          ))}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }

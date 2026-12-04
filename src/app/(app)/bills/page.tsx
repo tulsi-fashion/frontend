@@ -2,12 +2,14 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { RefreshCw, Eye, Pencil, X, ChevronLeft, ChevronRight, ReceiptText, IndianRupee, AlertCircle, Plus } from 'lucide-react';
 import { api } from '../../../lib/api';
+import { useBillScan } from '../../../lib/billScan';
 import { money, formatDate, today, cn } from '../../../lib/utils';
 import { Sale } from '../../../types';
 import {
   PageHeader, PageBody, ButtonLink, IconButton, Button, SearchInput, Card, Badge, StatusBadge, StatCard,
-  EmptyState, SkeletonRows, Chip, Select, Tabs, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+  EmptyState, SkeletonRows, RefreshBar, Chip, Select, Tabs, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
 } from '../../../components/ui';
+import { useLoadPhase, useOnChange } from '../../../lib/hooks';
 
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
@@ -38,6 +40,17 @@ export default function BillsHistoryPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [scannedId, setScannedId] = useState<string | null>(null);
+
+  // Scanned a POS receipt → clear filters, search that invoice and highlight it
+  useBillScan(bill => {
+    setFrom('');
+    setTo('');
+    setPaymentStatus('');
+    setSearch(bill.invoice_no);
+    setScannedId(bill.id);
+    showToast(`Found bill ${bill.invoice_no}`);
+  });
 
   const query = useMemo(() => {
     const params = new URLSearchParams();
@@ -66,7 +79,8 @@ export default function BillsHistoryPage() {
   }, [query]);
 
   // Debounce search; reset page on filter change
-  useEffect(() => { setPage(1); }, [search, from, to, paymentStatus, limit]);
+  useOnChange(`${search}|${from}|${to}|${paymentStatus}|${limit}`, () => setPage(1));
+  const { initialLoading, refreshing } = useLoadPhase(loading);
   useEffect(() => {
     const t = setTimeout(load, search ? 300 : 0);
     return () => clearTimeout(t);
@@ -103,18 +117,19 @@ export default function BillsHistoryPage() {
       <PageBody>
         {/* Quick stats */}
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
-          <StatCard label="Bills in view" icon={ReceiptText} tone="neutral" loading={loading && bills.length === 0} value={<>{bills.length} <span className="text-base font-medium text-muted">/ {total}</span></>} />
-          <StatCard label="Revenue in view" icon={IndianRupee} tone="success" loading={loading && bills.length === 0} value={money(totalRevenue)} />
+          <StatCard label="Bills in view" icon={ReceiptText} tone="neutral" loading={initialLoading} value={<>{bills.length} <span className="text-base font-medium text-muted">/ {total}</span></>} />
+          <StatCard label="Revenue in view" icon={IndianRupee} tone="success" loading={initialLoading} value={money(totalRevenue)} />
           <StatCard
             label="Due in view"
             icon={AlertCircle}
             tone={totalDue > 0 ? 'danger' : 'neutral'}
-            loading={loading && bills.length === 0}
+            loading={initialLoading}
             value={<span className={cn('transition-colors', totalDue > 0 && 'text-danger')}>{money(totalDue)}</span>}
           />
         </div>
 
-        <Card padding="none">
+        <Card padding="none" className="relative">
+          <RefreshBar active={refreshing} />
           {/* Status tabs */}
           <div className="px-5 pt-3">
             <Tabs value={paymentStatus} onChange={setPaymentStatus} options={PAYMENT_STATUSES} />
@@ -152,7 +167,8 @@ export default function BillsHistoryPage() {
           </div>
 
           {/* Table */}
-          {loading ? (
+          <div className={cn('transition-opacity duration-200', refreshing && 'opacity-60')}>
+          {initialLoading ? (
             <div className="p-4">
               <SkeletonRows rows={6} />
             </div>
@@ -168,7 +184,7 @@ export default function BillsHistoryPage() {
             {/* Phone: card list */}
             <ul className="sm:hidden divide-y divide-line-soft tf-fade-in">
               {bills.map((b, i) => (
-                <li key={b.id} className="px-4 py-3.5 tf-list-in" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
+                <li key={b.id} className={cn('px-4 py-3.5 tf-list-in transition-colors', b.id === scannedId && 'bg-primary-soft')} style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -216,7 +232,7 @@ export default function BillsHistoryPage() {
               </THead>
               <TBody>
                 {bills.map((b, i) => (
-                  <Tr key={b.id} className="tf-list-in" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
+                  <Tr key={b.id} selected={b.id === scannedId} className="tf-list-in" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
                     <Td className="whitespace-nowrap">
                       <span className="font-mono text-[13px] font-semibold text-primary">{b.invoice_no}</span>
                       {Number(b.edit_count) > 0 && (
@@ -246,8 +262,10 @@ export default function BillsHistoryPage() {
             </>
           )}
 
+          </div>
+
           {/* Pagination */}
-          {!loading && total > 0 && (
+          {!initialLoading && total > 0 && (
             <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-3 border-t border-line-soft bg-soft rounded-b-2xl text-sm">
               <span className="text-xs text-muted">
                 Showing <span className="font-semibold text-ink tabular-nums">{Math.min((page - 1) * limit + 1, total)}–{Math.min(page * limit, total)}</span>

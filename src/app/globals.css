@@ -169,6 +169,10 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 }
 .tf-list-in { animation: tf-list-in .25s ease-out both }
 
+/* indeterminate top progress line (RefreshBar) — data is refetching behind existing content */
+@keyframes tf-progress { from { transform: translateX(-100%) } to { transform: translateX(300%) } }
+.tf-progress { animation: tf-progress 1s ease-in-out infinite }
+
 /* smooth defaults on interactive elements */
 button, a, input, select, textarea, [role="button"] {
   transition-property: background-color, border-color, color, fill, stroke, box-shadow, transform, opacity;

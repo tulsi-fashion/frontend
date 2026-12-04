@@ -7,8 +7,9 @@ import { api } from '../../../lib/api';
 import { money, formatDate, today, cn } from '../../../lib/utils';
 import {
   PageHeader, PageBody, Card, Button, IconButton, Input, SearchInput, Field, FormGrid, StatCard, Badge,
-  Segmented, EmptyState, Skeleton, Modal, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
+  Segmented, EmptyState, Skeleton, RefreshBar, Modal, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, showToast,
 } from '../../../components/ui';
+import { useLoadPhase, useOnChange } from '../../../lib/hooks';
 
 function initials(name: string) {
   const parts = (name || '?').trim().split(/\s+/).filter(Boolean);
@@ -106,7 +107,8 @@ export default function PartialPaymentsPage() {
     return () => clearTimeout(t);
   }, [load, search]);
 
-  useEffect(() => { setPage(1); }, [search, statusFilter, pageSize]);
+  useOnChange(`${search}|${statusFilter}|${pageSize}`, () => setPage(1));
+  const { initialLoading, refreshing } = useLoadPhase(loading);
 
   function keyOf(g: CustomerGroup) { return g.customer_id || g.customer_phone || g.customer_name; }
 
@@ -243,7 +245,7 @@ Kindly settle at your earliest convenience. Thank You!`;
             icon={AlertCircle}
             tone="danger"
             footer={`${openBillsCount} open bill${openBillsCount !== 1 ? 's' : ''}`}
-            loading={loading && groups.length === 0}
+            loading={initialLoading}
           />
           <StatCard
             label="Total paid (history)"
@@ -251,7 +253,7 @@ Kindly settle at your earliest convenience. Thank You!`;
             icon={Wallet}
             tone="success"
             footer={`${settledBillsCount} settled bill${settledBillsCount !== 1 ? 's' : ''}`}
-            loading={loading && groups.length === 0}
+            loading={initialLoading}
           />
           <StatCard
             label="Customers with history"
@@ -259,11 +261,12 @@ Kindly settle at your earliest convenience. Thank You!`;
             icon={Users}
             tone="neutral"
             footer={`${totalBills} bill${totalBills !== 1 ? 's' : ''} total`}
-            loading={loading && groups.length === 0}
+            loading={initialLoading}
           />
         </div>
 
-        <Card padding="none">
+        <Card padding="none" className="relative">
+          <RefreshBar active={refreshing} />
           {/* Toolbar */}
           <div className="flex items-center gap-3 flex-wrap px-4 sm:px-5 py-4 border-b border-line-soft">
             <SearchInput
@@ -284,7 +287,8 @@ Kindly settle at your earliest convenience. Thank You!`;
           </div>
 
           {/* Customer groups */}
-          {loading ? (
+          <div className={cn('transition-opacity duration-200', refreshing && 'opacity-60')}>
+          {initialLoading ? (
             <div className="divide-y divide-line-soft">
               {[0, 1, 2, 3].map(i => (
                 <div key={i} className="flex items-center gap-4 px-4 sm:px-5 py-4">
@@ -480,8 +484,10 @@ Kindly settle at your earliest convenience. Thank You!`;
             </div>
           )}
 
+          </div>
+
           {/* Pagination */}
-          {!loading && filteredGroups.length > 0 && customersTotal > 0 && (
+          {!initialLoading && filteredGroups.length > 0 && customersTotal > 0 && (
             <div className="flex items-center justify-between flex-wrap gap-3 px-4 sm:px-5 py-3 border-t border-line-soft bg-soft rounded-b-2xl">
               <span className="text-[13px] text-muted">
                 Showing <span className="font-semibold text-ink tabular-nums">{Math.min((safePage - 1) * pageSize + 1, customersTotal)}–{Math.min(safePage * pageSize, customersTotal)}</span>

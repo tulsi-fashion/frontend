@@ -46,6 +46,26 @@ export function Spinner({ className }: { className?: string }) {
   return <div className={cn('w-6 h-6 border-2 border-primary/20 border-t-primary rounded-full animate-spin', className)} />;
 }
 
+/**
+ * Thin animated line pinned to the top of the nearest `relative` parent. Use while data is
+ * refetching behind content that is already on screen (revisiting a tab, changing filters),
+ * instead of swapping the content back to skeletons.
+ */
+export function RefreshBar({ active, className }: { active: boolean; className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute top-0 inset-x-0 h-0.5 overflow-hidden z-20 rounded-t-[inherit] transition-opacity duration-200',
+        active ? 'opacity-100' : 'opacity-0',
+        className,
+      )}
+    >
+      <div className="h-full w-1/3 bg-primary tf-progress" />
+    </div>
+  );
+}
+
 const ALERT = {
   info: { cls: 'bg-info-soft border-info-line text-info', icon: Info },
   success: { cls: 'bg-success-soft border-success-line text-success', icon: CheckCircle2 },

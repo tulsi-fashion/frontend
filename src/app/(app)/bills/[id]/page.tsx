@@ -26,7 +26,7 @@ export default function BillDetailPage() {
   useEffect(() => {
     if (!id) return;
     (async () => {
-      setLoading(true);
+      // no setLoading(true): on a tab revisit the bill already on screen stays while it refreshes
       try {
         const res = await api.get(`/api/sales/${id}`);
         const s: Sale | undefined = res?.success?.data?.sale;

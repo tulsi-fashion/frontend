@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Plus, IndianRupee, Pencil, Trash2, ImageIcon, Package, ChevronRight, Phone, Truck, Wallet, AlertCircle, CheckCircle2, CheckCircle,
+  Plus, IndianRupee, Pencil, Trash2, Lock, ImageIcon, Package, ChevronRight, Phone, Truck, Wallet, AlertCircle, CheckCircle2, CheckCircle,
 } from 'lucide-react';
 import { api } from '../../../../lib/api';
 import { money, formatDate, today, cn } from '../../../../lib/utils';
 import { PAY_METHODS, Vendor, VendorPurchase } from '../../../../types';
 import {
-  PageHeader, PageBody, Card, CardHeader, Button, IconButton, Input, Textarea, Field, FormGrid, StatCard, StatusBadge,
+  PageHeader, PageBody, Card, CardHeader, Badge, Button, IconButton, Input, Textarea, Switch, Field, FormGrid, StatCard, StatusBadge,
   EmptyState, Skeleton, Alert, Modal, ConfirmDialog, Select, DatePicker, TableWrap, THead, Th, TBody, Tr, Td, TEmpty, showToast,
 } from '../../../../components/ui';
 import PurchaseFormModal from '../../../../components/vendors/PurchaseFormModal';
@@ -34,11 +34,14 @@ export default function VendorDetailPage() {
   const [pay, setPay] = useState({ amount: '', payment_method: 'Cash', date: '', notes: '', receipt_url: '' });
   const [paySaving, setPaySaving] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [edit, setEdit] = useState({ name: '', phone: '', notes: '' });
+  const [edit, setEdit] = useState({ name: '', phone: '', vendor_code: '', notes: '' });
   const [editSaving, setEditSaving] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState<ConfirmDel | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [vendorDelOpen, setVendorDelOpen] = useState(false);
+  const [vendorDeleting, setVendorDeleting] = useState(false);
 
   const load = useCallback(() =>
     api.get(`/api/vendors/${id}`)
@@ -100,7 +103,7 @@ export default function VendorDetailPage() {
 
   function openEdit() {
     if (!data) return;
-    setEdit({ name: data.vendor.name, phone: data.vendor.phone, notes: data.vendor.notes || '' });
+    setEdit({ name: data.vendor.name, phone: data.vendor.phone, vendor_code: data.vendor.vendor_code || '', notes: data.vendor.notes || '' });
     setEditOpen(true);
   }
 
@@ -118,6 +121,34 @@ export default function VendorDetailPage() {
       showToast('Failed to update vendor', 'error');
     } finally {
       setEditSaving(false);
+    }
+  }
+
+  async function setActive(next: boolean) {
+    setStatusSaving(true);
+    try {
+      const res = await api.patch(`/api/vendors/${id}/status`, { is_active: next });
+      if (!res?.success) { showToast(res?.error?.message || 'Failed to update status', 'error'); return; }
+      showToast(next ? 'Vendor activated' : 'Vendor deactivated');
+      load();
+    } catch {
+      showToast('Failed to update status', 'error');
+    } finally {
+      setStatusSaving(false);
+    }
+  }
+
+  async function deleteVendor() {
+    setVendorDeleting(true);
+    try {
+      const res = await api.delete(`/api/vendors/${id}`);
+      if (!res?.success) { showToast(res?.error?.message || 'Failed to delete vendor', 'error'); return; }
+      showToast('Vendor deleted');
+      router.replace('/vendors');
+    } catch {
+      showToast('Failed to delete vendor', 'error');
+    } finally {
+      setVendorDeleting(false);
     }
   }
 
@@ -154,6 +185,8 @@ export default function VendorDetailPage() {
   }
 
   const { vendor, summary, purchases } = data;
+  const isDeleted = !!vendor.is_deleted; // deleted vendors open read-only
+  const isActive = !isDeleted && vendor.is_active !== false;
   const payAmount = Number(pay.amount);
 
   return (
@@ -163,19 +196,39 @@ export default function VendorDetailPage() {
         title={vendor.name}
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            {vendor.vendor_code && <Badge tone="primary">{vendor.vendor_code}</Badge>}
+            <span key={isDeleted ? 'deleted' : String(isActive)} className="tf-fade-in">
+              {isDeleted
+                ? <Badge tone="danger" dot>Deleted</Badge>
+                : <Badge tone={isActive ? 'success' : 'neutral'} dot>{isActive ? 'Active' : 'Inactive'}</Badge>}
+            </span>
             <span className="inline-flex items-center gap-1.5 font-mono"><Phone className="w-3.5 h-3.5 text-faint" />+91 {vendor.phone}</span>
             {vendor.notes && <span className="text-muted">{vendor.notes}</span>}
           </span>
         }
-        actions={
+        actions={!isDeleted && (
           <>
+            <Switch checked={isActive} disabled={statusSaving} onChange={setActive} label={isActive ? 'Active' : 'Inactive'} />
             <Button variant="secondary" icon={Pencil} onClick={openEdit}>Edit</Button>
-            <Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>
+            <IconButton icon={Trash2} label="Delete vendor" variant="danger" onClick={() => setVendorDelOpen(true)} />
+            <Button icon={Plus} onClick={() => setPurchaseOpen(true)} disabled={!isActive}>New purchase</Button>
           </>
-        }
+        )}
       />
 
       <PageBody className="max-w-6xl">
+        {isDeleted && (
+          <div className="tf-drop-in">
+            <Alert tone="danger">
+              This vendor was deleted{vendor.deleted_at ? ` on ${formatDate(String(vendor.deleted_at).slice(0, 10))}` : ''}. Its history is shown read-only — it can’t be restored, edited or paid.
+            </Alert>
+          </div>
+        )}
+        {!isDeleted && !isActive && (
+          <div className="tf-drop-in">
+            <Alert tone="warning">This vendor is inactive — it won’t appear when recording new purchases. You can still pay its dues. Switch it on to buy from it again.</Alert>
+          </div>
+        )}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tf-fade-in">
           <StatCard label="Purchases" value={summary.purchase_count} icon={Truck} tone="primary" />
           <StatCard label="Total purchased" value={money(summary.total_purchase)} icon={Package} tone="neutral" />
@@ -202,7 +255,7 @@ export default function VendorDetailPage() {
               icon={Package}
               title="No purchases yet"
               description="Record the first purchase from this vendor."
-              action={<Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>}
+              action={isActive && <Button icon={Plus} onClick={() => setPurchaseOpen(true)}>New purchase</Button>}
             />
           ) : (
             <ul className="divide-y divide-line-soft">
@@ -234,7 +287,7 @@ export default function VendorDetailPage() {
                         <span className="text-faint"> · {p.history.length} payment{p.history.length === 1 ? '' : 's'}</span>
                       </span>
                       <div className="flex items-center gap-1.5 ml-auto">
-                        {p.due > 0 && (
+                        {p.due > 0 && !isDeleted && (
                           <Button size="xs" icon={IndianRupee} onClick={e => { e.stopPropagation(); openPay(p); }}>
                             Pay
                           </Button>
@@ -259,7 +312,7 @@ export default function VendorDetailPage() {
         title={shown?.item_name || 'Purchase'}
         description={shown ? `${formatDate(shown.date)} · ${shown.qty} pcs` : undefined}
         size="4xl"
-        footer={shown && (
+        footer={shown && !isDeleted && (
           <>
             <Button
               variant="danger-soft"
@@ -344,13 +397,13 @@ export default function VendorDetailPage() {
                           {h.receipt_url && (
                             <IconButton icon={ImageIcon} label="View payment proof" size="sm" onClick={() => setPhoto(h.receipt_url!)} />
                           )}
-                          <IconButton
+                          {!isDeleted && <IconButton
                             icon={Trash2}
                             label="Delete payment"
                             size="sm"
                             variant="danger"
                             onClick={() => setConfirmDel({ kind: 'payment', id: h.payment_id, label: `Payment of ${money(h.full_amount)} on ${formatDate(h.date)}` })}
-                          />
+                          />}
                         </div>
                       </Td>
                     </Tr>
@@ -441,6 +494,12 @@ export default function VendorDetailPage() {
           <Field label="Name" required>
             <Input value={edit.name} onChange={e => setEdit(v => ({ ...v, name: e.target.value.slice(0, 100) }))} />
           </Field>
+          <Field label="Vendor code" hint="Set when the vendor was added — it can’t be changed">
+            <div className="flex items-center gap-2 h-10 px-3 rounded-lg border border-line bg-soft text-sm font-mono font-semibold text-ink-2">
+              <Lock className="w-3.5 h-3.5 text-faint" />
+              {edit.vendor_code || '—'}
+            </div>
+          </Field>
           <Field label="Mobile no." required>
             <Input
               value={edit.phone}
@@ -461,6 +520,25 @@ export default function VendorDetailPage() {
           </Field>
         </div>
       </Modal>
+
+      {/* Delete vendor (soft delete, no restore) */}
+      <ConfirmDialog
+        open={vendorDelOpen}
+        onClose={() => !vendorDeleting && setVendorDelOpen(false)}
+        onConfirm={deleteVendor}
+        loading={vendorDeleting}
+        tone="danger"
+        title={`Delete ${vendor.name}?`}
+        confirmLabel="Delete vendor"
+        message={
+          <>
+            <span className="font-mono font-semibold">{vendor.vendor_code}</span> will be removed from the app and
+            <strong> can’t be restored</strong>. Its purchase and payment records are kept.
+            {summary.due > 0 && <span className="block mt-2 text-danger font-medium">This vendor still has {money(summary.due)} due.</span>}
+            <span className="block mt-2 text-muted">Want to keep it for later? Switch it to Inactive instead.</span>
+          </>
+        }
+      />
 
       {/* Delete confirmation */}
       <ConfirmDialog

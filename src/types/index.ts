@@ -28,6 +28,8 @@ export interface Product {
   name: string;
   category_id: string;
   category_info?: { id: string; name: string; code: string };
+  vendor_id?: string | null;
+  vendor_info?: { id: string; name: string; phone: string; vendor_code?: string | null; is_active: boolean; is_deleted: boolean } | null;
   purchase_price: number;
   selling_price: number;
   notes: string;
@@ -91,6 +93,7 @@ export interface SaleEditLog {
 }
 export interface Credit {
   id: string; customer_name: string; customer_phone: string; type: string; amount: number; reference: string; notes: string; date: string;
+  sale_id?: string | null; // bill this entry belongs to (resolved from reference)
 }
 export interface PartialPayment {
   id: string; customer_name: string; customer_phone: string; invoice_no: string;
@@ -105,7 +108,8 @@ export interface DashboardStats {
 // ── Vendors & expenses (admin-only modules; never shown on bills) ──
 export const PAY_METHODS = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque'];
 export interface Vendor {
-  id: string; name: string; phone: string; notes?: string | null; created_at?: string;
+  id: string; name: string; phone: string; vendor_code?: string | null; notes?: string | null; created_at?: string;
+  is_active?: boolean; is_deleted?: boolean; deleted_at?: string | null;
 }
 export interface VendorRow extends Vendor {
   total_purchase: number; total_paid: number; due: number; purchase_count: number; last_purchase_date: string | null;

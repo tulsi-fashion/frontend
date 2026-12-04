@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Trash2, X, ShoppingCart, CheckCircle2, Copy, Printer, Check, ReceiptText, PackagePlus, Plus, Minus, Phone, User, ScanLine } from 'lucide-react';
 import { api } from '../../../lib/api';
+import { useBillScan } from '../../../lib/billScan';
 import { money, today, formatDate, cn } from '../../../lib/utils';
 import { Product, Sale, Customer, Shop, StitchingSuggestion, MEASUREMENT_FIELDS } from '../../../types';
 import PosReceipt, { POS_RECEIPT_CSS, printPosReceipt } from '../../../components/PosReceipt';
@@ -243,6 +244,17 @@ export default function BillingPage() {
     setCustomerSuggestOpen(null);
     setCustomerSuggestIdx(-1);
   }
+
+  // Scanned an old POS receipt → bill this same customer again
+  useBillScan(bill => {
+    const phone = (bill.customer_phone || '').replace(/\D/g, '');
+    if (phone.length !== 10) {
+      showToast(`${bill.invoice_no} is a walk-in bill — no customer to fill in`, 'error');
+      return;
+    }
+    pickCustomer({ name: bill.customer_name || '', phone } as Customer);
+    showToast(`Customer from ${bill.invoice_no}: ${bill.customer_name || phone}`);
+  });
 
 
   const searchIdRef = useRef(0);

@@ -9,13 +9,14 @@ import {
 import ImageUpload from '../../../components/ui/ImageUpload';
 import {
   PageHeader, PageBody, Button, ButtonLink, IconButton, Input, SearchInput, Textarea, Checkbox,
-  Field, FormGrid, FormSection, Card, CardHeader, Badge, StatusBadge, EmptyState, SkeletonRows,
+  Field, FormGrid, FormSection, Card, CardHeader, Badge, StatusBadge, EmptyState, SkeletonRows, RefreshBar,
   Chip, Modal, ConfirmDialog, TableWrap, THead, Th, TBody, Tr, Td, Select, MultiSelect, showToast,
 } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { cn, money, today } from '../../../lib/utils';
 import { Product, ProductVariant } from '../../../types';
 import { useMasterDropdown } from '../../../lib/useMasterDropdown';
+import { useLoadPhase } from '../../../lib/hooks';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
@@ -32,8 +33,8 @@ type FlatRow = {
   effective_selling_price: number;
 };
 
-const EMPTY_FORM = { name: '', category_id: '', purchase_price: '', selling_price: '', notes: '', photo_url: '', photo_urls: [] as string[] };
-const EMPTY_EDIT = { name: '', category_id: '', purchase_price: '', selling_price: '', notes: '', photo_url: '', photo_urls: [] as string[] };
+const EMPTY_FORM = { name: '', category_id: '', vendor_id: '', purchase_price: '', selling_price: '', notes: '', photo_url: '', photo_urls: [] as string[] };
+const EMPTY_EDIT = { name: '', category_id: '', vendor_id: '', purchase_price: '', selling_price: '', notes: '', photo_url: '', photo_urls: [] as string[] };
 
 type EditVariant = {
   id: string;
@@ -273,6 +274,19 @@ function flattenProducts(products: Product[]): FlatRow[] {
   return rows;
 }
 
+type VendorOption = { id: string; name: string; phone: string; vendor_code?: string | null };
+type ProductVendor = NonNullable<Product['vendor_info']>;
+
+/** Vendor picker options: every active vendor, plus the product's current vendor when it is no longer active. */
+function vendorSelectOptions(vendors: VendorOption[], current?: ProductVendor | null) {
+  const label = (v: { name: string; vendor_code?: string | null }) => (v.vendor_code ? `${v.vendor_code} · ${v.name}` : v.name);
+  const opts = vendors.map(v => ({ value: v.id, label: label(v), hint: v.phone }));
+  if (current && !vendors.some(v => v.id === current.id)) {
+    opts.push({ value: current.id, label: `${label(current)} (${current.is_deleted ? 'deleted' : 'inactive'})`, hint: current.phone });
+  }
+  return opts;
+}
+
 export default function ProductsPage() {
   const [products, setProducts]     = useState<Product[]>([]);
   const [loading, setLoading]       = useState(true);
@@ -315,6 +329,16 @@ export default function ProductsPage() {
 
   const { items: categoryOptions } = useMasterDropdown('/api/categories');
   const { items: sizeOptions }     = useMasterDropdown('/api/sizes');
+
+  // Every active vendor (no pagination) for the searchable vendor picker
+  const [vendorOptions, setVendorOptions] = useState<VendorOption[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/api/vendors/options')
+      .then(res => { if (!cancelled) setVendorOptions(Array.isArray(res?.success?.data?.vendors) ? res.success.data.vendors : []); })
+      .catch(() => { /* picker just stays empty */ });
+    return () => { cancelled = true; };
+  }, []);
   const [form, setForm]           = useState(EMPTY_FORM);
   const [variants, setVariants]   = useState<SizeVariant[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -349,10 +373,9 @@ export default function ProductsPage() {
     } finally {
       setLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limit]);
 
-  useEffect(() => { loadProducts('', 1, limit); }, [loadProducts, limit]);
+  const { initialLoading, refreshing } = useLoadPhase(loading);
 
   useEffect(() => {
     if (categoryOptions.length && !form.category_id) {
@@ -360,9 +383,19 @@ export default function ProductsPage() {
     }
   }, [categoryOptions, form.category_id]);
 
+  // One load per change. Opening the page or revisiting the tab reloads the page you were on;
+  // a new search / page size goes back to page 1 (search is debounced).
+  const lastQuery = useRef<string | null>(null);
   useEffect(() => {
-    const t = setTimeout(() => { setPage(1); loadProducts(search, 1, limit); }, 300);
+    const key = `${search}|${limit}`;
+    const changed = lastQuery.current !== null && lastQuery.current !== key;
+    const t = setTimeout(() => {
+      lastQuery.current = key;
+      if (changed) setPage(1);
+      loadProducts(search, changed ? 1 : page, limit);
+    }, changed && search ? 300 : 0);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, limit, loadProducts]);
 
   function goToPage(p: number) {
@@ -395,6 +428,7 @@ export default function ProductsPage() {
     setEditForm({
       name: product.name,
       category_id: product.category_id,
+      vendor_id: product.vendor_id || '',
       purchase_price: String(product.purchase_price),
       selling_price: String(product.selling_price),
       notes: product.notes || '',
@@ -477,6 +511,7 @@ export default function ProductsPage() {
     if (!form.purchase_price || isNaN(Number(form.purchase_price))) errs.purchase_price = 'Valid cost required';
     if (!form.selling_price || isNaN(Number(form.selling_price))) errs.selling_price = 'Valid price required';
     if (!form.category_id) errs.category_id = 'Category is required';
+    if (!form.vendor_id) errs.vendor_id = 'Vendor is required';
     if (variants.length === 0) errs.variants = 'Add at least one size';
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setErrors({});
@@ -485,6 +520,7 @@ export default function ProductsPage() {
       const res = await api.post('/api/products', {
         name: form.name,
         category_id: form.category_id,
+        vendor_id: form.vendor_id,
         purchase_price: Number(form.purchase_price),
         selling_price: Number(form.selling_price),
         notes: form.notes || undefined,
@@ -522,6 +558,7 @@ export default function ProductsPage() {
     const errs: Record<string, string> = {};
     if (!editForm.name.trim()) errs.name = 'Name is required';
     if (!editForm.category_id) errs.category_id = 'Category is required';
+    if (!editForm.vendor_id) errs.vendor_id = 'Vendor is required';
     if (!editForm.purchase_price || isNaN(Number(editForm.purchase_price))) errs.purchase_price = 'Valid cost required';
     if (!editForm.selling_price || isNaN(Number(editForm.selling_price))) errs.selling_price = 'Valid price required';
     if (Object.keys(errs).length) { setEditErrors(errs); return; }
@@ -531,6 +568,7 @@ export default function ProductsPage() {
       await api.put(`/api/products/${editingProduct.id}`, {
         name: editForm.name,
         category_id: editForm.category_id,
+        vendor_id: editForm.vendor_id,
         purchase_price: Number(editForm.purchase_price),
         selling_price: Number(editForm.selling_price),
         notes: editForm.notes || undefined,
@@ -757,7 +795,7 @@ export default function ProductsPage() {
       <PageHeader
         title="Products"
         subtitle="Catalogue, sizes and stock levels"
-        meta={!loading && total > 0 ? <Badge className="tabular-nums">{total}</Badge> : undefined}
+        meta={!initialLoading && total > 0 ? <Badge className="tabular-nums">{total}</Badge> : undefined}
         actions={
           <>
             <IconButton icon={RefreshCw} label="Refresh" variant="secondary" onClick={() => loadProducts(search, page)} />
@@ -885,11 +923,12 @@ export default function ProductsPage() {
 
         {/* ── Product table ───────────────────────────────────── */}
         <div ref={tableRef} className="scroll-mt-4">
-          <Card padding="none">
+          <Card padding="none" className="relative">
+            <RefreshBar active={refreshing} />
             <CardHeader
               bordered
               title="All products"
-              description={loading ? 'Loading…' : (
+              description={initialLoading ? 'Loading…' : (
                 <>
                   <span className="tabular-nums">{filteredProducts.length}</span> on this page
                   {activeFilterCount > 0 ? <> · filtered from <span className="tabular-nums">{total}</span></> : null}
@@ -911,7 +950,8 @@ export default function ProductsPage() {
               }
             />
 
-            {loading ? (
+            <div className={cn('transition-opacity duration-200', refreshing && 'opacity-60')}>
+            {initialLoading ? (
               <div className="p-5"><SkeletonRows rows={6} rowClassName="h-14" /></div>
             ) : filteredProducts.length === 0 ? (
               <EmptyState
@@ -932,6 +972,7 @@ export default function ProductsPage() {
                   <Th className="w-10 pr-0"><span className="sr-only">Expand</span></Th>
                   <Th>Product</Th>
                   <Th>SKU</Th>
+                  <Th>Vendor</Th>
                   <Th>Sizes</Th>
                   <Th align="center">Stock</Th>
                   <Th align="right">Price</Th>
@@ -969,6 +1010,19 @@ export default function ProductsPage() {
                           </Td>
                           <Td>
                             <span className={cn('font-mono text-xs whitespace-nowrap', p.is_active ? 'text-ink-2' : 'text-faint')}>{p.sku}</span>
+                          </Td>
+                          <Td>
+                            {p.vendor_info ? (
+                              <div className={cn('min-w-28 max-w-48', !p.is_active && 'opacity-60')}>
+                                <p className={cn('text-[13px] font-medium truncate', p.vendor_info.is_deleted ? 'text-faint line-through' : 'text-ink')}>
+                                  {p.vendor_info.name}
+                                </p>
+                                <p className="text-[11px] text-muted font-mono truncate">
+                                  {p.vendor_info.vendor_code}
+                                  {p.vendor_info.is_deleted ? ' · deleted' : !p.vendor_info.is_active ? ' · inactive' : ''}
+                                </p>
+                              </div>
+                            ) : <span className="text-faint">—</span>}
                           </Td>
                           <Td>
                             <div className="flex flex-wrap gap-1 max-w-48">
@@ -1033,7 +1087,7 @@ export default function ProductsPage() {
                                   <Badge tone="primary">{v.size_info?.name || '—'}</Badge>
                                 </div>
                               </CollapseCell>
-                              <CollapseCell open={expanded} colSpan={2}>
+                              <CollapseCell open={expanded} colSpan={3}>
                                 <span className={cn('inline-flex items-center gap-1.5 font-mono text-xs text-muted whitespace-nowrap', !vActive && 'opacity-60')}>
                                   <ScanBarcode className="w-3.5 h-3.5 text-faint" />
                                   {v.barcode}
@@ -1108,8 +1162,9 @@ export default function ProductsPage() {
                 </TBody>
               </TableWrap>
             )}
+            </div>
 
-            {!loading && total > 0 && (
+            {!initialLoading && total > 0 && (
               <div className="px-5 py-3.5 border-t border-line-soft flex items-center justify-between flex-wrap gap-3 text-[13px]">
                 <span className="text-muted">
                   Showing <span className="font-semibold text-ink tabular-nums">{Math.min((page - 1) * limit + 1, total)}–{Math.min(page * limit, total)}</span>
@@ -1192,6 +1247,15 @@ export default function ProductsPage() {
                     placeholder="Select category"
                     searchPlaceholder="Search categories…"
                     options={categoryOptions.map(c => ({ value: c.id, label: c.name }))}
+                  />
+                </Field>
+                <Field label="Vendor" required error={errors.vendor_id} className="sm:col-span-2 lg:col-span-1">
+                  <Select
+                    value={form.vendor_id}
+                    onChange={v => { setForm(f => ({ ...f, vendor_id: v })); setErrors(e => ({ ...e, vendor_id: '' })); }}
+                    placeholder={vendorOptions.length ? 'Select vendor' : 'No active vendors'}
+                    searchPlaceholder="Search name, code or mobile…"
+                    options={vendorSelectOptions(vendorOptions)}
                   />
                 </Field>
                 <Field label="Purchase price" required error={errors.purchase_price}>
@@ -1342,6 +1406,23 @@ export default function ProductsPage() {
                     placeholder="Select category"
                     searchPlaceholder="Search categories…"
                     options={categoryOptions.map(c => ({ value: c.id, label: c.name }))}
+                  />
+                </Field>
+                <Field
+                  label="Vendor"
+                  required
+                  error={editErrors.vendor_id}
+                  className="sm:col-span-2 lg:col-span-1"
+                  hint={editingProduct?.vendor_info && (!editingProduct.vendor_info.is_active || editingProduct.vendor_info.is_deleted) && editForm.vendor_id === editingProduct.vendor_id
+                    ? 'Current vendor is inactive or deleted. Pick another to change it.'
+                    : undefined}
+                >
+                  <Select
+                    value={editForm.vendor_id}
+                    onChange={v => { setEditForm(f => ({ ...f, vendor_id: v })); setEditErrors(e => ({ ...e, vendor_id: '' })); }}
+                    placeholder={vendorOptions.length ? 'Select vendor' : 'No active vendors'}
+                    searchPlaceholder="Search name, code or mobile…"
+                    options={vendorSelectOptions(vendorOptions, editingProduct?.vendor_info)}
                   />
                 </Field>
                 <Field label="Purchase price" required error={editErrors.purchase_price}>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/utils';
+import { useOnChange } from '../../lib/hooks';
 import { showToast } from './Toast';
 import Modal from './Modal';
 import Select from './Select';
@@ -196,8 +197,8 @@ export default function MasterManager(p: Props) {
     return () => clearTimeout(t);
   }, [load, search]);
 
-  // reset to page 1 when any filter changes
-  useEffect(() => { setPage(1); }, [filter, search, sort, from, to, limit]);
+  // reset to page 1 when any filter changes (not on mount / tab revisit)
+  useOnChange(`${filter}|${search}|${sort}|${from}|${to}|${limit}`, () => setPage(1));
 
   const filtersActive = search !== '' || filter !== 'all' || sort !== 'default' || from !== '' || to !== '';
   function resetFilters() { setSearch(''); setFilter('all'); setSort('default'); setFrom(''); setTo(''); setPage(1); }

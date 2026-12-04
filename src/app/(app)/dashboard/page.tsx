@@ -14,9 +14,10 @@ import { theme, chartStyle } from '../../../lib/theme';
 import { Sale } from '../../../types';
 import {
   PageHeader, PageBody, Button, Card, CardHeader, Field, Select, DatePicker, StatCard,
-  Segmented, Alert, Badge, StatusBadge, EmptyState, Skeleton, SkeletonRows,
+  Segmented, Alert, Badge, StatusBadge, EmptyState, Skeleton, SkeletonRows, RefreshBar,
   TableWrap, THead, Th, TBody, Tr, Td, showToast,
 } from '../../../components/ui';
+import { useLoadPhase } from '../../../lib/hooks';
 import SpendAnalytics, { ChartTooltip, DonutChart, axisProps, compactMoney } from '../../../components/dashboard/SpendAnalytics';
 
 type Preset = 'today' | 'yesterday' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'custom';
@@ -227,9 +228,13 @@ export default function DashboardPage() {
   );
 
   function refreshAll() { loadAnalytics(); loadStats(); }
+  // skeletons only until the first data arrives; later reloads (tab revisit, filter change) keep the
+  // current numbers on screen with a progress line on top
+  const { initialLoading: analyticsInitial, refreshing: analyticsRefreshing } = useLoadPhase(analyticsLoading);
+  const { initialLoading: statsInitial, refreshing: statsRefreshing } = useLoadPhase(statsLoading);
 
 
-  const showDues = !statsLoading && !!stats && stats.total_dues > 0;
+  const showDues = !statsInitial && !!stats && stats.total_dues > 0;
   const showSales = chartTab === 'sales' || chartTab === 'both';
   const showProfit = chartTab === 'profit' || chartTab === 'both';
   // Comparison guide: previous period's sales spread evenly over this period's buckets.
@@ -255,7 +260,8 @@ export default function DashboardPage() {
 
       <PageBody>
         {/* ── Filter toolbar ────────────────────────────── */}
-        <Card padding="sm">
+        <Card padding="sm" className="relative">
+          <RefreshBar active={analyticsRefreshing || statsRefreshing} />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end gap-3">
             <Field label="Period" className="lg:w-52">
               <Select value={preset} onChange={v => setPreset(v as Preset)} options={PRESETS} searchable={false} compact />
@@ -305,7 +311,7 @@ export default function DashboardPage() {
 
         {/* ── Hero KPIs ────────────────────────────────── */}
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-          {analyticsLoading ? (
+          {analyticsInitial ? (
             [...Array(4)].map((_, i) => <StatCard key={i} label="" value="" loading />)
           ) : (
             <>
@@ -327,7 +333,7 @@ export default function DashboardPage() {
             <div className="flex items-start justify-between gap-3 flex-wrap mb-5">
               <div>
                 <p className="text-[13px] font-medium text-muted">Sales trend</p>
-                {analyticsLoading ? <Skeleton className="h-8 w-40 mt-1" /> : (
+                {analyticsInitial ? <Skeleton className="h-8 w-40 mt-1" /> : (
                   <div className="flex items-baseline gap-x-2 flex-wrap tf-fade-in">
                     <p className="text-[28px] font-bold text-ink tabular-nums tracking-tight leading-tight">{money(curr.sales)}</p>
                     <p className="text-[13px] text-muted">profit <span className="font-semibold text-success tabular-nums">{money(curr.profit)}</span></p>
@@ -342,7 +348,7 @@ export default function DashboardPage() {
             {singlePoint && series.length === 1 && chartKind !== 'bar' && (
               <p className="-mt-3 mb-3 text-xs text-muted tf-fade-in">Only one {analytics?.granularity === 'month' ? 'month' : 'day'} in this range — showing bars. Pick a wider range to see a line.</p>
             )}
-            {analyticsLoading ? (
+            {analyticsInitial ? (
               <Skeleton className="h-[300px] rounded-xl" />
             ) : series.length === 0 ? (
               <EmptyState icon={BarChart3} title="No sales in this period" description="Try a wider date range." className="h-[300px] py-0" />
@@ -413,7 +419,7 @@ export default function DashboardPage() {
           </Card>
 
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-4 content-start">
-            {analyticsLoading ? (
+            {analyticsInitial ? (
               [...Array(2)].map((_, i) => <StatCard key={i} label="" value="" loading />)
             ) : (
               <>
@@ -441,7 +447,7 @@ export default function DashboardPage() {
           {/* Payment methods donut */}
           <Card className="min-w-0">
             <CardHeader title="Payment methods" description={`${count(paymentCount)} payments in this period`} />
-            {analyticsLoading ? (
+            {analyticsInitial ? (
               <div className="flex flex-col items-center gap-4">
                 <Skeleton className="h-[160px] w-[160px] rounded-full" />
                 <SkeletonRows rows={3} rowClassName="h-4" className="w-full" />
@@ -461,7 +467,7 @@ export default function DashboardPage() {
           {/* Bills per bucket */}
           <Card className="min-w-0">
             <CardHeader title="Bills issued" description={`Per ${analytics?.granularity ?? 'day'} · ${count(curr.bills_count)} total`} />
-            {analyticsLoading ? (
+            {analyticsInitial ? (
               <Skeleton className="h-[220px] rounded-xl" />
             ) : series.length === 0 ? (
               <EmptyState icon={Receipt} title="No bills in this period" compact />
@@ -486,7 +492,7 @@ export default function DashboardPage() {
           {/* Top products */}
           <Card className="min-w-0 md:col-span-2 xl:col-span-1">
             <CardHeader title="Top products" description="By quantity sold in this period" />
-            {analyticsLoading ? (
+            {analyticsInitial ? (
               <SkeletonRows rows={5} rowClassName="h-9" />
             ) : topProducts.length === 0 ? (
               <EmptyState icon={Package} title="No sales in this period" compact />
@@ -518,7 +524,7 @@ export default function DashboardPage() {
         <div className="grid xl:grid-cols-3 gap-5">
           <Card padding="none" className="xl:col-span-2 min-w-0">
             <CardHeader bordered title="Recent bills" description="Latest invoices across all customers" />
-            {statsLoading ? (
+            {statsInitial ? (
               <SkeletonRows rows={5} className="p-5" />
             ) : !stats?.recent_bills?.length ? (
               <EmptyState icon={Receipt} title="No recent bills" compact />
@@ -561,9 +567,9 @@ export default function DashboardPage() {
               bordered
               title="Stock alerts"
               description="Low or out of stock variants"
-              actions={!statsLoading && !!stats?.stock_alerts?.length ? <Badge tone="warning">{stats.stock_alerts.length}</Badge> : undefined}
+              actions={!statsInitial && !!stats?.stock_alerts?.length ? <Badge tone="warning">{stats.stock_alerts.length}</Badge> : undefined}
             />
-            {statsLoading ? (
+            {statsInitial ? (
               <SkeletonRows rows={4} rowClassName="h-10" className="p-5" />
             ) : !stats?.stock_alerts?.length ? (
               <EmptyState icon={Boxes} title="All stock levels are healthy" compact />

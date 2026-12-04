@@ -7,7 +7,7 @@ export { default as Card, CardHeader, CardFooter, DescItem } from './Card';
 export { default as Badge, StatusBadge } from './Badge';
 export type { Tone } from './Badge';
 export { default as StatCard } from './StatCard';
-export { EmptyState, Skeleton, SkeletonRows, Spinner, Alert } from './Feedback';
+export { EmptyState, Skeleton, SkeletonRows, Spinner, Alert, RefreshBar } from './Feedback';
 export { default as Segmented, Tabs, Chip } from './Segmented';
 export { default as Modal } from './Modal';
 export { default as ConfirmDialog } from './ConfirmDialog';

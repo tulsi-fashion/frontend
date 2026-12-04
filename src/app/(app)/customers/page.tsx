@@ -1,27 +1,57 @@
 'use client';
-import { useEffect, useState, useCallback, ReactNode } from 'react';
-import { RefreshCw, Users, X, ShoppingCart, Pencil, FileText, Wallet, Phone, Building2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useCallback, ReactNode } from 'react';
+import Link from 'next/link';
+import { RefreshCw, Users, X, ShoppingCart, Pencil, FileText, Wallet, Phone, Building2, SlidersHorizontal, ChevronRight } from 'lucide-react';
 import { api } from '../../../lib/api';
+import { useBillScan, ScannedBill } from '../../../lib/billScan';
 import { money, formatDate, cn } from '../../../lib/utils';
 import { Customer, Sale, Credit } from '../../../types';
 import {
   PageHeader, PageBody, Card, Button, ButtonLink, IconButton, Input, SearchInput, Textarea,
-  Field, FormGrid, Badge, StatusBadge, EmptyState, SkeletonRows, Skeleton,
-  TableWrap, THead, Th, TBody, Tr, Td, showToast,
+  Field, FormGrid, Badge, StatusBadge, EmptyState, SkeletonRows, Skeleton, Tabs, Select, DatePicker,
+  RefreshBar, TableWrap, THead, Th, TBody, Tr, Td, showToast,
 } from '../../../components/ui';
+import { useLoadPhase } from '../../../lib/hooks';
 
 interface CustomerStats {
   customer: Customer;
   total_purchases: number;
   invoice_count: number;
   balance_due: number;
+  last_bill_date?: string | null;
 }
+
+type StatusFilter = 'all' | 'due' | 'paid' | 'no_bills';
+type SortKey = 'name' | 'purchases' | 'due' | 'bills' | 'recent' | 'newest';
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: 'name', label: 'Name (A–Z)' },
+  { value: 'due', label: 'Highest due' },
+  { value: 'purchases', label: 'Top buyers' },
+  { value: 'bills', label: 'Most bills' },
+  { value: 'recent', label: 'Recently billed' },
+  { value: 'newest', label: 'Newest customers' },
+];
+
+/** Advanced filters, sent to /api/customers as-is (empty = not applied). */
+const EMPTY_ADV = { min_purchases: '', max_purchases: '', min_due: '', max_due: '', min_bills: '', from: '', to: '' };
+type AdvFilters = typeof EMPTY_ADV;
+
+const rangeError = (min: string, max: string) =>
+  min !== '' && max !== '' && Number(min) > Number(max) ? 'Min is more than max' : undefined;
 
 interface CustomerProfile {
   stats: CustomerStats;
   invoices: Sale[];
   credits: Credit[];
 }
+
+const CREDIT_LABEL: Record<string, string> = {
+  credit: 'Credit',
+  payment: 'Payment',
+  partial_settlement: 'Partial settlement',
+  adjustment: 'Adjustment (bill edited)',
+};
 
 const EMPTY_EDIT = { name: '', phone: '', email: '', company: '', address: '', notes: '' };
 
@@ -62,51 +92,107 @@ export default function CustomersPage() {
   const [customers, setCustomers] = useState<CustomerStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [sort, setSort] = useState<SortKey>('name');
+  const [adv, setAdv] = useState<AdvFilters>(EMPTY_ADV);
+  const [showAdv, setShowAdv] = useState(false);
+  const [counts, setCounts] = useState({ all: 0, due: 0, paid: 0, no_bills: 0 });
+  const [total, setTotal] = useState(0);
+  const reqId = useRef(0);
   const [selected, setSelected] = useState<CustomerProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState(EMPTY_EDIT);
   const [editSaving, setEditSaving] = useState(false);
+  // invoice highlighted in the profile after a POS receipt is scanned
+  const [scannedInvoiceId, setScannedInvoiceId] = useState<string | null>(null);
+
+  // an invalid range (min > max) is shown as an error and left out of the request
+  const advErrors = {
+    purchases: rangeError(adv.min_purchases, adv.max_purchases),
+    due: rangeError(adv.min_due, adv.max_due),
+    dates: adv.from && adv.to && adv.from > adv.to ? 'From is after To' : undefined,
+  };
+  const query = useMemo(() => {
+    const p = new URLSearchParams({ search, status, sort, limit: '500' });
+    const put = (k: keyof AdvFilters, skip?: string) => { if (adv[k] !== '' && !skip) p.set(k, adv[k]); };
+    put('min_purchases', advErrors.purchases); put('max_purchases', advErrors.purchases);
+    put('min_due', advErrors.due); put('max_due', advErrors.due);
+    put('min_bills');
+    put('from', advErrors.dates); put('to', advErrors.dates);
+    return p.toString();
+  }, [search, status, sort, adv, advErrors.purchases, advErrors.due, advErrors.dates]);
 
   const loadCustomers = useCallback(async () => {
+    const id = ++reqId.current; // ignore responses that arrive after a newer request
     setLoading(true);
     try {
-      const res = await api.get(`/api/customers?search=${encodeURIComponent(search)}&limit=500`);
-      const list: (Customer & { total_purchases?: number; invoice_count?: number; balance_due?: number })[] =
-        Array.isArray(res?.success?.data?.customers) ? res.success.data.customers : [];
-      setCustomers(list.map(({ total_purchases, invoice_count, balance_due, ...customer }) => ({
+      const res = await api.get(`/api/customers?${query}`);
+      if (id !== reqId.current) return;
+      const data = res?.success?.data;
+      const list: (Customer & { total_purchases?: number; invoice_count?: number; balance_due?: number; last_bill_date?: string | null })[] =
+        Array.isArray(data?.customers) ? data.customers : [];
+      setCustomers(list.map(({ total_purchases, invoice_count, balance_due, last_bill_date, ...customer }) => ({
         customer,
         total_purchases: Number(total_purchases || 0),
         invoice_count: Number(invoice_count || 0),
         balance_due: Number(balance_due || 0),
+        last_bill_date: last_bill_date ?? null,
       })));
+      if (data?.counts) setCounts(data.counts);
+      setTotal(Number(data?.total) || list.length);
     } catch {
-      showToast('Failed to load customers', 'error');
+      if (id === reqId.current) showToast('Failed to load customers', 'error');
     } finally {
-      setLoading(false);
+      if (id === reqId.current) setLoading(false);
     }
-  }, [search]);
+  }, [query]);
 
-  useEffect(() => { loadCustomers(); }, [loadCustomers]);
-
+  // One fetch per change: immediate on open / tab revisit / tab or sort change,
+  // debounced while typing in the search box or an amount field.
+  const typedKey = [search, adv.min_purchases, adv.max_purchases, adv.min_due, adv.max_due, adv.min_bills].join('|');
+  const lastTyped = useRef(typedKey);
   useEffect(() => {
-    const t = setTimeout(() => loadCustomers(), 300);
+    const typing = lastTyped.current !== typedKey;
+    lastTyped.current = typedKey;
+    const t = setTimeout(() => loadCustomers(), typing ? 350 : 0);
     return () => clearTimeout(t);
-  }, [search, loadCustomers]);
+  }, [loadCustomers, typedKey]);
 
-  async function viewCustomer(c: CustomerStats) {
+  const setAdvField = (k: keyof AdvFilters) => (v: string) => setAdv(a => ({ ...a, [k]: v }));
+  const amountInput = (k: keyof AdvFilters) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setAdvField(k)(e.target.value.replace(/[^\d.]/g, ''));
+  const advCount = [
+    adv.min_purchases || adv.max_purchases, adv.min_due || adv.max_due, adv.min_bills, adv.from || adv.to,
+  ].filter(Boolean).length;
+  const anyFilter = advCount > 0 || status !== 'all' || search.trim() !== '';
+  function clearAll() { setAdv(EMPTY_ADV); setStatus('all'); setSearch(''); }
+  const { initialLoading, refreshing } = useLoadPhase(loading);
+
+  function viewCustomer(c: CustomerStats) {
+    setScannedInvoiceId(null);
+    return openProfile(c.customer.id, c);
+  }
+
+  /** Load a customer's profile by id. `stats` comes from the list row when we have it, else from the API. */
+  async function openProfile(customerId: string, stats?: CustomerStats, scanned?: ScannedBill) {
     setSelected(null);
     setEditMode(false);
     setProfileLoading(true);
     try {
-      const res = await api.get(`/api/customers/${c.customer.id}`);
+      const res = await api.get(`/api/customers/${customerId}`);
       const d = res?.success?.data;
-      if (!d) throw new Error('not found');
-      setSelected({
-        stats: c,
-        invoices: Array.isArray(d.sales) ? d.sales : [],
-        credits: Array.isArray(d.credits) ? d.credits : [],
-      });
+      if (!d?.customer) throw new Error('not found');
+      const c: CustomerStats = stats ?? {
+        customer: d.customer,
+        total_purchases: Number(d.stats?.total_purchases || 0),
+        invoice_count: Number(d.stats?.invoice_count || 0),
+        balance_due: Number(d.stats?.total_due || 0),
+      };
+      let invoices: Sale[] = Array.isArray(d.sales) ? d.sales : [];
+      // profile lists the latest 20 bills — make sure an older scanned bill still shows (on top)
+      if (scanned && !invoices.some(i => i.id === scanned.id)) invoices = [scanned as unknown as Sale, ...invoices];
+      setSelected({ stats: c, invoices, credits: Array.isArray(d.credits) ? d.credits : [] });
       setEditForm({
         name: c.customer.name || '',
         phone: c.customer.phone || '',
@@ -121,6 +207,17 @@ export default function CustomersPage() {
       setProfileLoading(false);
     }
   }
+
+  // Scanned a POS receipt → open that bill's customer and highlight the bill
+  useBillScan(bill => {
+    if (!bill.customer_id) {
+      showToast(`${bill.invoice_no} is a walk-in bill — opening the bill`);
+      return false; // no customer → default: open the bill page
+    }
+    setScannedInvoiceId(bill.id);
+    openProfile(bill.customer_id, customers.find(c => c.customer.id === bill.customer_id), bill);
+    showToast(`Bill ${bill.invoice_no} · ${bill.customer_name || 'customer'}`);
+  });
 
   async function saveEdit() {
     if (!selected) return;
@@ -145,30 +242,115 @@ export default function CustomersPage() {
       <PageHeader
         title="Customers"
         subtitle="Purchase history, dues and contact details"
-        meta={!loading && <Badge>{customers.length}</Badge>}
+        meta={!initialLoading && <Badge className="tabular-nums">{counts.all}</Badge>}
       />
 
       <PageBody>
         <div className="grid lg:grid-cols-[minmax(0,1fr)_420px] gap-5 items-start">
           {/* Customer list */}
-          <Card padding="none" className="min-w-0">
-            <div className="flex items-center gap-2 px-4 sm:px-5 py-4 border-b border-line-soft">
+          <Card padding="none" className="min-w-0 relative">
+            <RefreshBar active={refreshing} />
+            {/* Payment status */}
+            <div className="px-4 sm:px-5 pt-3">
+              <Tabs<StatusFilter>
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: 'all', label: 'All', count: counts.all },
+                  { value: 'due', label: 'Due', count: counts.due },
+                  { value: 'paid', label: 'Paid', count: counts.paid },
+                  { value: 'no_bills', label: 'No bills', count: counts.no_bills },
+                ]}
+              />
+            </div>
+
+            {/* Toolbar */}
+            <div className="flex items-center gap-2 flex-wrap px-4 sm:px-5 py-3 border-b border-line-soft">
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder="Search by name or phone…"
-                wrapperClassName="flex-1 min-w-0"
+                placeholder="Search by name, phone or company…"
+                wrapperClassName="flex-1 min-w-[180px]"
               />
+              <Select
+                compact
+                searchable={false}
+                value={sort}
+                onChange={v => setSort(v as SortKey)}
+                options={SORT_OPTIONS}
+                className="w-[170px]"
+              />
+              <Button
+                variant={showAdv || advCount > 0 ? 'soft' : 'secondary'}
+                icon={SlidersHorizontal}
+                onClick={() => setShowAdv(s => !s)}
+                aria-expanded={showAdv}
+              >
+                Filters
+                {advCount > 0 && (
+                  <span className="ml-0.5 min-w-5 h-5 px-1.5 rounded-full bg-primary text-white text-[11px] font-semibold inline-flex items-center justify-center tabular-nums tf-pop-in">
+                    {advCount}
+                  </span>
+                )}
+              </Button>
               <IconButton icon={RefreshCw} label="Refresh" variant="secondary" onClick={() => loadCustomers()} />
             </div>
 
-            {loading ? (
+            {/* Advanced filters (animated open/close) */}
+            <div
+              className={cn(
+                'grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(.2,.8,.2,1)]',
+                showAdv ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+              )}
+            >
+              <div className="overflow-hidden" inert={!showAdv}>
+                <div className={cn('px-4 sm:px-5 py-4 bg-soft border-b border-line-soft transition-opacity duration-300', showAdv ? 'opacity-100' : 'opacity-0')}>
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <Field label="Total purchases" error={advErrors.purchases}>
+                      <div className="flex items-center gap-1.5">
+                        <Input inputSize="sm" prefix="₹" inputMode="decimal" placeholder="Min" value={adv.min_purchases} onChange={amountInput('min_purchases')} invalid={!!advErrors.purchases} />
+                        <span className="text-faint">–</span>
+                        <Input inputSize="sm" prefix="₹" inputMode="decimal" placeholder="Max" value={adv.max_purchases} onChange={amountInput('max_purchases')} invalid={!!advErrors.purchases} />
+                      </div>
+                    </Field>
+                    <Field label="Balance due" error={advErrors.due}>
+                      <div className="flex items-center gap-1.5">
+                        <Input inputSize="sm" prefix="₹" inputMode="decimal" placeholder="Min" value={adv.min_due} onChange={amountInput('min_due')} invalid={!!advErrors.due} />
+                        <span className="text-faint">–</span>
+                        <Input inputSize="sm" prefix="₹" inputMode="decimal" placeholder="Max" value={adv.max_due} onChange={amountInput('max_due')} invalid={!!advErrors.due} />
+                      </div>
+                    </Field>
+                    <Field label="Billed between" error={advErrors.dates}>
+                      <div className="flex items-center gap-1.5">
+                        <DatePicker compact value={adv.from} onChange={setAdvField('from')} placeholder="From" className="flex-1 min-w-0" />
+                        <span className="text-faint">–</span>
+                        <DatePicker compact value={adv.to} onChange={setAdvField('to')} placeholder="To" className="flex-1 min-w-0" />
+                      </div>
+                    </Field>
+                    <Field label="Minimum bills">
+                      <Input inputSize="sm" inputMode="numeric" placeholder="Any" value={adv.min_bills} onChange={e => setAdvField('min_bills')(e.target.value.replace(/\D/g, ''))} />
+                    </Field>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 mt-3 flex-wrap">
+                    <p className="text-xs text-muted">
+                      {advCount > 0 ? `${advCount} filter${advCount > 1 ? 's' : ''} applied · ` : ''}
+                      <span className="tabular-nums">{total}</span> customer{total === 1 ? '' : 's'} match
+                    </p>
+                    <Button size="xs" variant="ghost" icon={X} onClick={clearAll} disabled={!anyFilter}>Clear all filters</Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className={cn('transition-opacity duration-200', refreshing && 'opacity-60')}>
+            {initialLoading ? (
               <SkeletonRows rows={6} className="p-4 sm:p-5" />
             ) : customers.length === 0 ? (
               <EmptyState
                 icon={Users}
                 title="No customers found"
-                description={search ? 'Try a different name or phone number.' : 'Customers appear here after their first bill.'}
+                description={anyFilter ? 'No customer matches these filters.' : 'Customers appear here after their first bill.'}
+                action={anyFilter ? <Button variant="secondary" size="sm" icon={X} onClick={clearAll}>Clear filters</Button> : undefined}
               />
             ) : (
               <TableWrap flush>
@@ -194,7 +376,14 @@ export default function CustomersPage() {
                             >
                               {initials(c.customer.name)}
                             </span>
-                            <span className="font-medium text-ink whitespace-nowrap">{c.customer.name}</span>
+                            <div className="min-w-0">
+                              <p className="font-medium text-ink whitespace-nowrap">{c.customer.name}</p>
+                              <p className="text-xs text-muted whitespace-nowrap tabular-nums">
+                                {c.invoice_count > 0
+                                  ? <>{c.invoice_count} bill{c.invoice_count === 1 ? '' : 's'}{c.last_bill_date && <> · last {formatDate(c.last_bill_date)}</>}</>
+                                  : 'No bills yet'}
+                              </p>
+                            </div>
                           </div>
                         </Td>
                         <Td className="text-muted whitespace-nowrap tabular-nums">{c.customer.phone || '—'}</Td>
@@ -202,7 +391,9 @@ export default function CustomersPage() {
                         <Td align="right" className="whitespace-nowrap">
                           {c.balance_due > 0
                             ? <span className="font-semibold text-danger tabular-nums">{money(c.balance_due)}</span>
-                            : <Badge tone="success" dot>Clear</Badge>}
+                            : c.invoice_count > 0
+                              ? <Badge tone="success" dot>Paid</Badge>
+                              : <span className="text-faint">—</span>}
                         </Td>
                         <Td align="right">
                           <Button
@@ -219,6 +410,7 @@ export default function CustomersPage() {
                 </TBody>
               </TableWrap>
             )}
+            </div>
           </Card>
 
           {/* Customer profile */}
@@ -321,13 +513,23 @@ export default function CustomersPage() {
                   ) : (
                     <ul className="px-3 pb-3 max-h-56 overflow-y-auto">
                       {selected.invoices.map(inv => (
-                        <li key={inv.id} className="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-soft tf-list-in">
-                          <div className="flex-1 min-w-0">
-                            <p className="font-mono text-[13px] font-medium text-primary truncate">{inv.invoice_no}</p>
-                            <p className="text-xs text-muted">{formatDate(inv.date)}</p>
-                          </div>
-                          <span className="text-sm font-semibold text-ink tabular-nums">{money(inv.total)}</span>
-                          <StatusBadge status={inv.payment_status} className="w-[76px] justify-center" />
+                        <li key={inv.id} className="tf-list-in">
+                          <Link
+                            href={`/bills/${inv.id}`}
+                            title={`Open bill ${inv.invoice_no}`}
+                            className={cn(
+                              'group flex items-center gap-3 px-2 py-2 rounded-lg transition-colors',
+                              inv.id === scannedInvoiceId ? 'bg-primary-soft ring-1 ring-primary/30' : 'hover:bg-soft',
+                            )}
+                          >
+                            <div className="flex-1 min-w-0">
+                              <p className="font-mono text-[13px] font-medium text-primary truncate group-hover:underline underline-offset-2">{inv.invoice_no}</p>
+                              <p className="text-xs text-muted">{formatDate(inv.date)}</p>
+                            </div>
+                            <span className="text-sm font-semibold text-ink tabular-nums">{money(inv.total)}</span>
+                            <StatusBadge status={inv.payment_status} className="w-[76px] justify-center" />
+                            <ChevronRight className="w-4 h-4 -ml-1 text-faint shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                          </Link>
                         </li>
                       ))}
                     </ul>
@@ -341,15 +543,36 @@ export default function CustomersPage() {
                     <p className="px-5 pb-5 text-[13px] text-muted">No credit records.</p>
                   ) : (
                     <ul className="px-3 pb-3 max-h-48 overflow-y-auto">
-                      {selected.credits.map(cr => (
-                        <li key={cr.id} className="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-soft tf-list-in">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-[13px] font-medium text-ink-2 capitalize truncate">{cr.type}</p>
-                            <p className="text-xs text-muted">{formatDate(cr.date)}</p>
-                          </div>
-                          <span className="text-sm font-semibold text-ink tabular-nums">{money(cr.amount)}</span>
-                        </li>
-                      ))}
+                      {selected.credits.map(cr => {
+                        const body = (
+                          <>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[13px] font-medium text-ink-2 truncate">{CREDIT_LABEL[cr.type] ?? cr.type}</p>
+                              <p className="text-xs text-muted truncate">
+                                {formatDate(cr.date)}
+                                {cr.reference && <> · <span className={cn('font-mono', cr.sale_id && 'text-primary group-hover:underline underline-offset-2')}>{cr.reference}</span></>}
+                              </p>
+                            </div>
+                            <span className="text-sm font-semibold text-ink tabular-nums">{money(cr.amount)}</span>
+                          </>
+                        );
+                        return (
+                          <li key={cr.id} className="tf-list-in">
+                            {cr.sale_id ? (
+                              <Link
+                                href={`/bills/${cr.sale_id}`}
+                                title={`Open bill ${cr.reference}`}
+                                className="group flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-soft transition-colors"
+                              >
+                                {body}
+                                <ChevronRight className="w-4 h-4 -ml-1 text-faint shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                              </Link>
+                            ) : (
+                              <div className="flex items-center gap-3 px-2 py-2 rounded-lg">{body}</div>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
