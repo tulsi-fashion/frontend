@@ -3,41 +3,42 @@ import { formatDate } from '../lib/utils';
 import type { InvoiceSale, InvoiceShop, InvoiceEdit } from './InvoiceBody';
 
 /**
- * Retail e-bill style (80mm roll): sans-serif, dashed rules, 3-line item blocks
+ * Retail e-bill style (80mm roll): thermal-printer monospace, pure black, dashed rules, 3-line item blocks
  * (Description/QTY/Unit Amt · Item Code/Total Amt), amount in words and an invoice barcode.
  * Plain CSS (no Tailwind) so the same markup renders identically on screen and in the print iframe.
  */
 export const POS_RECEIPT_CSS = `
-.pos-receipt { width: 72mm; margin: 0 auto; padding: 5mm 3mm 6mm; background: #fff; color: #111;
-  font-family: 'Roboto', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-  font-size: 11px; line-height: 1.45;
+.pos-receipt { width: 72mm; margin: 0 auto; padding: 5mm 3mm 6mm; background: #fff; color: #000;
+  /* Thermal-printer look: monospace, pure black, bold strokes. Thin/grey sans text breaks up on thermal heads. */
+  font-family: 'Consolas', 'Lucida Console', 'Courier New', monospace;
+  font-size: 11.5px; line-height: 1.4; font-weight: 700;
+  -webkit-font-smoothing: none; font-smooth: never; text-rendering: geometricPrecision;
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.pos-receipt * { box-sizing: border-box; margin: 0; padding: 0; }
+.pos-receipt * { box-sizing: border-box; margin: 0; padding: 0; color: #000; }
 .pos-center { text-align: center; }
-.pos-shop { font-size: 18px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; line-height: 1.2; }
-.pos-muted { font-size: 10px; color: #333; }
-.pos-title { font-weight: 800; font-size: 13px; letter-spacing: .5px; margin: 8px 0 2px; }
-.pos-hr { border: 0; border-top: 1px dashed #555; margin: 6px 0; }
+.pos-shop { font-size: 18px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; line-height: 1.2; }
+.pos-muted { font-size: 11px; }
+.pos-title { font-weight: 700; font-size: 13px; letter-spacing: 1px; margin: 8px 0 2px; }
+.pos-hr { border: 0; border-top: 1.5px dashed #000; margin: 6px 0; }
 .pos-row { display: flex; justify-content: space-between; gap: 8px; }
 .pos-line { margin: 1px 0; }
-.pos-grid { display: grid; grid-template-columns: 1fr 12mm 18mm; column-gap: 4px; }
+.pos-grid { display: grid; grid-template-columns: 1fr 12mm 20mm; column-gap: 4px; }
 .pos-grid > :nth-child(3n+2) { text-align: center; }
 .pos-grid > :nth-child(3n) { text-align: right; font-variant-numeric: tabular-nums; }
-.pos-head { font-weight: 800; font-size: 11px; }
+.pos-head { font-weight: 700; font-size: 11.5px; }
 .pos-head > span { padding: 1px 0; }
 .pos-item { padding: 5px 0; }
-.pos-item + .pos-item { border-top: 1px dashed #bbb; }
-.pos-name { font-weight: 600; text-transform: uppercase; word-break: break-word; }
-.pos-code { color: #333; }
-.pos-net { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 800; padding: 2px 0; }
-.pos-saved { border: 1px dashed #111; border-radius: 4px; text-align: center; font-weight: 800; padding: 5px; margin: 6px 0; font-size: 12px; }
-.pos-words { font-size: 10px; font-style: italic; color: #333; }
-.pos-bold { font-weight: 800; }
-.pos-small { font-size: 9.5px; line-height: 1.4; color: #333; }
-.pos-rev-tag { display: inline-block; border: 1px solid #111; border-radius: 3px; padding: 0 5px; font-weight: 800; font-size: 10px; letter-spacing: .5px; margin-top: 3px; }
+.pos-item + .pos-item { border-top: 1px dashed #000; }
+.pos-name { font-weight: 700; text-transform: uppercase; word-break: break-word; }
+.pos-net { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 700; padding: 2px 0; }
+.pos-saved { border: 1.5px dashed #000; border-radius: 4px; text-align: center; font-weight: 700; padding: 5px; margin: 6px 0; font-size: 12px; }
+.pos-words { font-size: 11px; }
+.pos-bold { font-weight: 700; }
+.pos-small { font-size: 11px; line-height: 1.4; }
+.pos-rev-tag { display: inline-block; border: 1.5px solid #000; border-radius: 3px; padding: 0 5px; font-weight: 700; font-size: 11px; letter-spacing: .5px; margin-top: 3px; }
 .pos-rev { padding: 4px 0; }
-.pos-rev + .pos-rev { border-top: 1px dashed #bbb; }
-.pos-rev-chg { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; }
+.pos-rev + .pos-rev { border-top: 1px dashed #000; }
+.pos-rev-chg { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; }
 .pos-rev-chg > span:first-child { text-transform: uppercase; word-break: break-word; }
 .pos-barcode { display: block; margin: 8px auto 0; max-width: 100%; height: 40px; }
 `;
@@ -178,7 +179,7 @@ const PosReceipt = forwardRef<HTMLDivElement, PosReceiptProps>(function PosRecei
           <p className="pos-bold pos-center">BILL REVISIONS</p>
           {edits.map((e, idx) => (
             <div key={e.id} className="pos-rev">
-              <p className="pos-bold" style={{ fontSize: 10 }}>Rev {idx + 1} : {fmtStamp(e.created_at)}</p>
+              <p className="pos-bold" style={{ fontSize: 11 }}>Rev {idx + 1} : {fmtStamp(e.created_at)}</p>
               {(e.changes || []).map((c, i) => {
                 const label = c.from_qty === 0 ? `+ ${c.to_qty} PC`
                   : c.to_qty === 0 ? 'REMOVED'
@@ -192,12 +193,12 @@ const PosReceipt = forwardRef<HTMLDivElement, PosReceiptProps>(function PosRecei
                   </div>
                 );
               })}
-              <div className="pos-row" style={{ fontSize: 10 }}><span>Total</span><span className="pos-num">{amt(e.total_before)} → {amt(e.total_after)}</span></div>
+              <div className="pos-row" style={{ fontSize: 11 }}><span>Total</span><span className="pos-num">{amt(e.total_before)} → {amt(e.total_after)}</span></div>
               {Number(e.refunded) > 0 && (
-                <div className="pos-row pos-bold" style={{ fontSize: 10.5 }}><span>Refunded{e.refund_method ? ` (${e.refund_method})` : ''}</span><span className="pos-num">-{amt(e.refunded)}</span></div>
+                <div className="pos-row pos-bold" style={{ fontSize: 11.5 }}><span>Refunded{e.refund_method ? ` (${e.refund_method})` : ''}</span><span className="pos-num">-{amt(e.refunded)}</span></div>
               )}
               {Number(e.collected) > 0 && (
-                <div className="pos-row pos-bold" style={{ fontSize: 10.5 }}><span>Collected{e.collect_method ? ` (${e.collect_method})` : ''}</span><span className="pos-num">+{amt(e.collected)}</span></div>
+                <div className="pos-row pos-bold" style={{ fontSize: 11.5 }}><span>Collected{e.collect_method ? ` (${e.collect_method})` : ''}</span><span className="pos-num">+{amt(e.collected)}</span></div>
               )}
             </div>
           ))}
@@ -208,7 +209,7 @@ const PosReceipt = forwardRef<HTMLDivElement, PosReceiptProps>(function PosRecei
 
       <hr className="pos-hr" />
       <div className="pos-center pos-small">
-        <p className="pos-bold" style={{ fontSize: 11.5, color: '#111' }}>Thank you for shopping with us!</p>
+        <p className="pos-bold" style={{ fontSize: 12 }}>Thank you for shopping with us!</p>
       </div>
 
       <svg ref={barcodeRef} className="pos-barcode" />
